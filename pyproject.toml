@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pytest-dishka"
-version = "0.1.1"
+version = "0.1.2"
 description = "Inject Dishka dependencies into pytest tests with FromDishka annotations"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -36,7 +36,24 @@ Changelog = "https://github.com/ArakcheyevAlex/pytest-dishka/blob/main/CHANGELOG
 dishka = "pytest_dishka.plugin"
 
 [dependency-groups]
-dev = ["mypy>=2.3,<3", "pytest-asyncio>=1.0,<2"]
+dev = [
+    "mypy>=2.3,<3",
+    "pytest-asyncio>=1.0,<2",
+    "ruff>=0.14,<1",
+]
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "CPY001", # Copyright is recorded in LICENSE.
+    "D203",   # Conflicts with D211.
+    "D213",   # Conflicts with D212.
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D100", "D101", "D102", "D103", "INP001", "S101"]
+"examples/**" = ["D101", "D102", "D103", "D107", "INP001", "S101"]
+"scripts/**" = ["INP001"]
 
 [tool.mypy]
 strict = true

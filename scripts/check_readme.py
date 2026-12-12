@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 
 
 def main() -> int:
+    """Run mypy on the Python blocks and return its exit status."""
     readme = Path("README.md").read_text(encoding="utf-8")
     blocks = re.finditer(r"^```python\n(.*?)^```$", readme, re.MULTILINE | re.DOTALL)
     with TemporaryDirectory() as directory:
@@ -18,8 +19,11 @@ def main() -> int:
             path.write_text("\n" * (line - 1) + block.group(1), encoding="utf-8")
             paths.append(path)
         if not paths:
-            raise SystemExit("No Python examples found in README.md")
-        return subprocess.call([sys.executable, "-m", "mypy", *paths])
+            message = "No Python examples found in README.md"
+            raise SystemExit(message)
+        return subprocess.call(  # noqa: S603 - paths are generated above
+            [sys.executable, "-m", "mypy", *paths],
+        )
 
 
 if __name__ == "__main__":

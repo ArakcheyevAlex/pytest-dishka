@@ -3,7 +3,8 @@ from typing import Annotated, Never
 
 
 def unexpected() -> Never:
-    raise AssertionError("annotation evaluated during collection")
+    message = "annotation evaluated during collection"
+    raise AssertionError(message)
 
 
 def test_plain(tmp_path: Annotated[Path, unexpected()]) -> None:

@@ -26,7 +26,8 @@ async def dishka_container() -> AsyncIterator[AsyncContainer]:
 
 @pytest.mark.asyncio
 async def test_shared_cart(
-    cart: FromDishka[Cart], dishka_container: AsyncContainer,
+    cart: FromDishka[Cart],
+    dishka_container: AsyncContainer,
 ) -> None:
     cart.items.append("tea")
     same_cart = await dishka_container.get(Cart)

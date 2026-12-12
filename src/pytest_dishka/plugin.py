@@ -13,6 +13,7 @@ CollectionResult: TypeAlias = CollectionNode | list[CollectionNode] | None
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
+    """Register the name of the container fixture."""
     parser.addini(
         "dishka_container_fixture",
         "Fixture providing a scoped Dishka Container or AsyncContainer",
@@ -22,8 +23,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_pycollect_makeitem(
-    collector: pytest.Collector, name: str, obj: object,
+    collector: pytest.Collector,
+    name: str,
+    obj: object,
 ) -> Generator[None, CollectionResult, CollectionResult]:
+    """Expose fixture arguments during collection and wrap the resulting tests."""
     if not isinstance(collector, (pytest.Module, pytest.Class)):
         return (yield)
 

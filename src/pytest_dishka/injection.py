@@ -13,14 +13,23 @@ import pytest
 from dishka import AsyncContainer, Component, Container
 from dishka.integrations.base import default_parse_dependency
 
-_Result = TypeVar("_Result", covariant=True)
+if sys.version_info >= (3, 14):
+    from annotationlib import Format
+
+_Result_co = TypeVar("_Result_co", covariant=True)
 
 
-class CollectedTest(Protocol[_Result]):
-    def __call__(self, *args: object, **kwargs: object) -> _Result: ...
+class CollectedTest(Protocol[_Result_co]):
+    """Represent a test called with dynamically collected fixture arguments."""
+
+    def __call__(self, *args: object, **kwargs: object) -> _Result_co:
+        """Run the test and preserve its return type."""
+        ...
 
 
 class _Dependency(Protocol):
+    """Expose the fields needed for lookup without propagating Dishka's Any."""
+
     @property
     def type_hint(self) -> object: ...
 
@@ -34,8 +43,6 @@ def _mentions_dishka(hint: object) -> bool:
 
 def _signature(func: FunctionType) -> Signature | None:
     if sys.version_info >= (3, 14):
-        from annotationlib import Format
-
         # Like pytest, inspect the source form first. Looking up actual values
         # can execute arbitrary annotation expressions during collection.
         raw = inspect.signature(func, annotation_format=Format.STRING)
@@ -59,15 +66,18 @@ def _dependency(func: FunctionType, param: Parameter) -> _Dependency | None:
     try:
         resolved = get_type_hints(source, globalns=namespace, include_extras=True)
     except (NameError, TypeError, SyntaxError) as exc:
-        raise pytest.UsageError(
+        message = (
             f"{func.__qualname__}.{param.name}: cannot resolve Dishka annotation. "
             f"Import the dependency at runtime. {exc}"
-        ) from exc
+        )
+        raise pytest.UsageError(message) from exc
     return default_parse_dependency(param, resolved[param.name])
 
 
 @dataclass(frozen=True)
 class Injection:
+    """Describe the fixture signature and dependencies of one test."""
+
     signature: Signature
     fixture: str
     dependencies: dict[str, _Dependency]
@@ -75,6 +85,7 @@ class Injection:
 
     @classmethod
     def for_test(cls, func: FunctionType, fixture: str) -> "Injection | None":
+        """Hide injected parameters and request the container when needed."""
         signature = _signature(func)
         if signature is None:
             return None
@@ -86,27 +97,36 @@ class Injection:
             if key is None:
                 visible.append(param)
                 continue
-            if param.kind not in (Parameter.POSITIONAL_OR_KEYWORD, Parameter.KEYWORD_ONLY):
-                raise pytest.UsageError(
-                    f"{func.__qualname__}.{param.name}: injection needs a keyword argument"
+            if param.kind not in (
+                Parameter.POSITIONAL_OR_KEYWORD,
+                Parameter.KEYWORD_ONLY,
+            ):
+                message = (
+                    f"{func.__qualname__}.{param.name}: "
+                    "injection needs a keyword argument"
                 )
+                raise pytest.UsageError(message)
             dependencies[param.name] = key
 
         if not dependencies:
             return None
         if not fixture.isidentifier():
-            raise pytest.UsageError("dishka_container_fixture must be a fixture name")
+            message = "dishka_container_fixture must be a fixture name"
+            raise pytest.UsageError(message)
 
         existing = signature.parameters.get(fixture)
         if existing is not None:
             if (
                 fixture in dependencies
                 or existing.default is not Parameter.empty
-                or existing.kind not in (Parameter.POSITIONAL_OR_KEYWORD, Parameter.KEYWORD_ONLY)
+                or existing.kind
+                not in (Parameter.POSITIONAL_OR_KEYWORD, Parameter.KEYWORD_ONLY)
             ):
-                raise pytest.UsageError(
-                    f"{func.__qualname__}: '{fixture}' must be a required fixture argument"
+                message = (
+                    f"{func.__qualname__}: '{fixture}' "
+                    "must be a required fixture argument"
                 )
+                raise pytest.UsageError(message)
         else:
             index = len(visible)
             if visible and visible[-1].kind is Parameter.VAR_KEYWORD:
@@ -121,33 +141,44 @@ class Injection:
         )
 
     def _container(self, kwargs: dict[str, object]) -> Container | AsyncContainer:
-        container = kwargs[self.fixture] if self.forward_container else kwargs.pop(self.fixture)
+        container = (
+            kwargs[self.fixture] if self.forward_container else kwargs.pop(self.fixture)
+        )
         if not isinstance(container, (Container, AsyncContainer)):
             pytest.fail(
-                f"Fixture '{self.fixture}' must return a Dishka Container or AsyncContainer, "
+                f"Fixture '{self.fixture}' must return a Dishka Container "
+                "or AsyncContainer, "
                 f"got {type(container).__name__}",
                 pytrace=False,
             )
         return container
 
     def wrap_async(
-        self, func: CollectedTest[Awaitable[_Result]],
-    ) -> CollectedTest[Awaitable[_Result]]:
+        self,
+        func: CollectedTest[Awaitable[_Result_co]],
+    ) -> CollectedTest[Awaitable[_Result_co]]:
+        """Resolve dependencies before awaiting the collected test."""
+
         @wraps(func)
-        async def async_test(*args: object, **kwargs: object) -> _Result:
+        async def async_test(*args: object, **kwargs: object) -> _Result_co:
             container = self._container(kwargs)
             for name, key in self.dependencies.items():
                 if isinstance(container, AsyncContainer):
-                    kwargs[name] = await container.get(key.type_hint, component=key.component)
+                    kwargs[name] = await container.get(
+                        key.type_hint,
+                        component=key.component,
+                    )
                 else:
                     kwargs[name] = container.get(key.type_hint, component=key.component)
             return await func(*args, **kwargs)
 
         return async_test
 
-    def wrap_sync(self, func: CollectedTest[_Result]) -> CollectedTest[_Result]:
+    def wrap_sync(self, func: CollectedTest[_Result_co]) -> CollectedTest[_Result_co]:
+        """Resolve dependencies before calling the collected test."""
+
         @wraps(func)
-        def sync_test(*args: object, **kwargs: object) -> _Result:
+        def sync_test(*args: object, **kwargs: object) -> _Result_co:
             container = self._container(kwargs)
             if isinstance(container, AsyncContainer):
                 pytest.fail(

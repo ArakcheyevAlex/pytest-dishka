@@ -14,4 +14,5 @@ async def dishka_container() -> AsyncIterator[AsyncContainer]:
 
 
 def test_wrong_mode(value: FromDishka[int]) -> None:
-    raise AssertionError("should not reach the test")
+    message = f"unexpectedly injected {value!r} into a synchronous test"
+    raise AssertionError(message)

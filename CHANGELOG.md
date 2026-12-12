@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+- Add Ruff to the development dependencies and run it in CI on pushes and pull requests.
+- Enable Ruff's `ALL` rule set with project-specific exceptions.
+- Document how the plugin collects tests and resolves dependencies.
+
 ## 0.1.1
 
 - Ship a `py.typed` marker so type checkers can use the plugin's inline annotations.

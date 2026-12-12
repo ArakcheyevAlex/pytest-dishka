@@ -29,13 +29,13 @@ scope, provider overrides and cleanup. No injection decorator is needed.
 Requires Python 3.11+, pytest 8.4 or 9, and Dishka 1.10.1 or later in the 1.x series.
 
 ```sh
-uv add --dev "pytest-dishka @ git+https://github.com/ArakcheyevAlex/pytest-dishka.git@v0.1.1"
+uv add --dev "pytest-dishka @ git+https://github.com/ArakcheyevAlex/pytest-dishka.git@v0.1.2"
 ```
 
 With pip, use the same Git URL:
 
 ```sh
-python -m pip install "pytest-dishka @ git+https://github.com/ArakcheyevAlex/pytest-dishka.git@v0.1.1"
+python -m pip install "pytest-dishka @ git+https://github.com/ArakcheyevAlex/pytest-dishka.git@v0.1.2"
 ```
 
 Pytest loads the installed plugin automatically. If you disable plugin autoload,
@@ -122,6 +122,7 @@ Hypothesis and custom collectors have not been verified.
 
 ```sh
 uv sync --locked
+uv run ruff check .
 uv run mypy
 uv run python scripts/check_readme.py
 uv run pytest
