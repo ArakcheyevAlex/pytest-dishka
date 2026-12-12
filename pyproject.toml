@@ -1,0 +1,44 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pytest-dishka"
+version = "0.1.0"
+description = "Inject Dishka dependencies into pytest tests with FromDishka annotations"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Alex Arakcheyev", email = "arakcheyev.alex@gmail.com" }]
+keywords = ["pytest", "dishka", "dependency-injection", "testing", "asyncio"]
+dependencies = ["dishka>=1.10.1,<2", "pytest>=8.4,<10"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: Pytest",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Testing",
+]
+
+[project.urls]
+Homepage = "https://github.com/ArakcheyevAlex/pytest-dishka"
+Issues = "https://github.com/ArakcheyevAlex/pytest-dishka/issues"
+Changelog = "https://github.com/ArakcheyevAlex/pytest-dishka/blob/main/CHANGELOG.md"
+
+[project.entry-points.pytest11]
+dishka = "pytest_dishka.plugin"
+
+[dependency-groups]
+dev = ["pytest-asyncio>=1.0,<2"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/examples", "/CHANGELOG.md", "/README.md", "/LICENSE", "/pyproject.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "examples"]

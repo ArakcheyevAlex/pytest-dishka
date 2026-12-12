@@ -1,0 +1,26 @@
+"""Use a service alongside parametrization and a built-in fixture."""
+
+from pathlib import Path
+
+import pytest
+from dishka import FromDishka, Provider, Scope, make_container
+
+
+class Greeter:
+    def greet(self, name: str) -> str:
+        return f"Hello, {name}!"
+
+
+@pytest.fixture
+def dishka_container():
+    provider = Provider(scope=Scope.APP)
+    provider.provide(Greeter)
+    with make_container(provider) as container:
+        yield container
+
+
+@pytest.mark.parametrize("name", ["Ada", "Grace"])
+def test_welcome(greeter: FromDishka[Greeter], name: str, tmp_path: Path):
+    message = tmp_path / "welcome.txt"
+    message.write_text(greeter.greet(name), encoding="utf-8")
+    assert message.read_text(encoding="utf-8") == f"Hello, {name}!"

@@ -1,0 +1,123 @@
+# pytest-dishka
+
+Use [Dishka](https://dishka.readthedocs.io/) dependencies directly in pytest
+tests. Mark a parameter with `FromDishka[T]` and keep using pytest fixtures
+and parametrization alongside it.
+
+```python
+def test_greeting(greeter: FromDishka[Greeter], tmp_path):
+    message = tmp_path / "welcome.txt"
+    message.write_text(greeter.greet("Ada"), encoding="utf-8")
+    assert message.read_text(encoding="utf-8") == "Hello, Ada!"
+```
+
+The plugin takes the container from one fixture. Your fixture controls the
+scope, provider overrides and cleanup. No injection decorator is needed.
+
+## Install from GitHub
+
+Requires Python 3.11+, pytest 8.4 or 9, and Dishka 1.10.1 or later in the 1.x series.
+
+```sh
+uv add --dev "pytest-dishka @ git+https://github.com/ArakcheyevAlex/pytest-dishka.git@v0.1.0"
+```
+
+With pip, use the same Git URL:
+
+```sh
+python -m pip install "pytest-dishka @ git+https://github.com/ArakcheyevAlex/pytest-dishka.git@v0.1.0"
+```
+
+Pytest loads the installed plugin automatically. If you disable plugin autoload,
+pass `-p pytest_dishka.plugin` and explicitly load any async runner you need.
+
+## Quick start
+
+Save this as `test_greeting.py` and run `python -m pytest test_greeting.py`.
+
+```python
+import pytest
+from dishka import FromDishka, Provider, Scope, make_container
+
+
+class Greeter:
+    def greet(self, name: str) -> str:
+        return f"Hello, {name}!"
+
+
+@pytest.fixture
+def dishka_container():
+    provider = Provider(scope=Scope.APP)
+    provider.provide(Greeter)
+    with make_container(provider) as container:
+        yield container
+
+
+@pytest.mark.parametrize("name", ["Ada", "Grace"])
+def test_greeting(greeter: FromDishka[Greeter], name: str):
+    assert greeter.greet(name) == f"Hello, {name}!"
+```
+
+Move the fixture to `conftest.py` to share it. A nested `conftest.py` can
+override it for a subset of tests. Tests without injected parameters do not
+request this fixture automatically.
+
+## Use an existing container
+
+The default fixture name is `dishka_container`. If your project already
+provides a scoped fixture, set its name in `pyproject.toml`:
+
+```toml
+[tool.pytest.ini_options]
+dishka_container_fixture = "request_container"
+```
+
+The fixture must return or yield a Dishka container. The plugin resolves
+dependencies from that exact instance. It never opens a nested scope or
+closes the container. If the test explicitly requests the fixture too, the
+test receives the same instance.
+
+| Test | Container | AsyncContainer |
+| --- | --- | --- |
+| `def` | Supported | Requires an async test |
+| `async def` | Supported | Supported |
+
+Async tests need a runner such as `pytest-asyncio`. Install it separately
+with `uv add --dev pytest-asyncio`. In strict mode use
+`@pytest_asyncio.fixture` and `@pytest.mark.asyncio` as in the async example.
+
+## Examples
+
+- [Fixtures and parametrization](examples/test_sync.py) combines an injected service with `tmp_path`.
+- [Async request scope](examples/test_async.py) shows an injected cart and the same cart resolved directly from the container.
+- [Named components](examples/test_components.py) uses `Annotated[str, FromComponent("replica")]` to select a second provider for the same type.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Pytest looks for a fixture named after your dependency | Check plugin discovery with `python -m pytest --trace-config`. Use the names `FromDishka` and `FromComponent` directly for deferred annotations. |
+| Pytest cannot find `dishka_container` | Define it in a visible `conftest.py` or configure the existing fixture name. |
+| A dependency type cannot be resolved during collection | Import the injected class at module level at runtime. Ordinary fixture annotations may use `TYPE_CHECKING`. |
+| Dishka cannot find a provider | Check the type, component and active scope of the fixture. A request-scoped provider needs a container in that scope. |
+
+Injection applies to test functions and methods. Inside fixture functions,
+request the container and call its `get` method. Parametrize ordinary test
+arguments or the container fixture itself. Reserve injected names for Dishka.
+Hypothesis and custom collectors have not been verified.
+
+## Development
+
+```sh
+uv sync --locked
+uv run pytest
+uv build
+```
+
+The suite includes the examples and subprocess tests using pytester. CI
+builds the wheel from the source distribution and runs the suite against the
+installed package. See the [changelog](CHANGELOG.md) for version history.
+
+## License
+
+[MIT](LICENSE)
