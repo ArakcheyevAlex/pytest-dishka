@@ -1,12 +1,15 @@
 """Expose the container fixture to pytest before it computes fixture dependencies."""
 
 from collections.abc import Generator
-from inspect import isfunction
-from typing import Any
+from inspect import iscoroutinefunction, isfunction
+from typing import TypeAlias
 
 import pytest
 
-from .injection import Injection
+from .injection import CollectedTest, Injection
+
+CollectionNode: TypeAlias = pytest.Item | pytest.Collector
+CollectionResult: TypeAlias = CollectionNode | list[CollectionNode] | None
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -20,7 +23,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_pycollect_makeitem(
     collector: pytest.Collector, name: str, obj: object,
-) -> Generator[None, Any, Any]:
+) -> Generator[None, CollectionResult, CollectionResult]:
     if not isinstance(collector, (pytest.Module, pytest.Class)):
         return (yield)
 
@@ -28,7 +31,7 @@ def pytest_pycollect_makeitem(
     if not isfunction(func) or not collector.istestfunction(obj, name):
         return (yield)
 
-    fixture = collector.config.getini("dishka_container_fixture")
+    fixture: str = collector.config.getini("dishka_container_fixture")
     injection = Injection.for_test(func, fixture)
     if injection is None:
         return (yield)
@@ -42,5 +45,9 @@ def pytest_pycollect_makeitem(
     for item in result if isinstance(result, list) else [result]:
         if isinstance(item, pytest.Function):
             # Use the collected callable so each method keeps its own instance.
-            item.obj = injection.wrap(item.obj)
+            test: CollectedTest[object] = item.obj
+            if iscoroutinefunction(test):
+                item.obj = injection.wrap_async(test)
+            else:
+                item.obj = injection.wrap_sync(test)
     return result

@@ -5,7 +5,17 @@ tests. Mark a parameter with `FromDishka[T]` and keep using pytest fixtures
 and parametrization alongside it.
 
 ```python
-def test_greeting(greeter: FromDishka[Greeter], tmp_path):
+from pathlib import Path
+
+from dishka import FromDishka
+
+
+class Greeter:
+    def greet(self, name: str) -> str:
+        return f"Hello, {name}!"
+
+
+def test_greeting(greeter: FromDishka[Greeter], tmp_path: Path) -> None:
     message = tmp_path / "welcome.txt"
     message.write_text(greeter.greet("Ada"), encoding="utf-8")
     assert message.read_text(encoding="utf-8") == "Hello, Ada!"
@@ -19,13 +29,13 @@ scope, provider overrides and cleanup. No injection decorator is needed.
 Requires Python 3.11+, pytest 8.4 or 9, and Dishka 1.10.1 or later in the 1.x series.
 
 ```sh
-uv add --dev "pytest-dishka @ git+https://github.com/ArakcheyevAlex/pytest-dishka.git@v0.1.0"
+uv add --dev "pytest-dishka @ git+https://github.com/ArakcheyevAlex/pytest-dishka.git@v0.1.1"
 ```
 
 With pip, use the same Git URL:
 
 ```sh
-python -m pip install "pytest-dishka @ git+https://github.com/ArakcheyevAlex/pytest-dishka.git@v0.1.0"
+python -m pip install "pytest-dishka @ git+https://github.com/ArakcheyevAlex/pytest-dishka.git@v0.1.1"
 ```
 
 Pytest loads the installed plugin automatically. If you disable plugin autoload,
@@ -36,8 +46,10 @@ pass `-p pytest_dishka.plugin` and explicitly load any async runner you need.
 Save this as `test_greeting.py` and run `python -m pytest test_greeting.py`.
 
 ```python
+from collections.abc import Iterator
+
 import pytest
-from dishka import FromDishka, Provider, Scope, make_container
+from dishka import Container, FromDishka, Provider, Scope, make_container
 
 
 class Greeter:
@@ -46,7 +58,7 @@ class Greeter:
 
 
 @pytest.fixture
-def dishka_container():
+def dishka_container() -> Iterator[Container]:
     provider = Provider(scope=Scope.APP)
     provider.provide(Greeter)
     with make_container(provider) as container:
@@ -54,7 +66,7 @@ def dishka_container():
 
 
 @pytest.mark.parametrize("name", ["Ada", "Grace"])
-def test_greeting(greeter: FromDishka[Greeter], name: str):
+def test_greeting(greeter: FromDishka[Greeter], name: str) -> None:
     assert greeter.greet(name) == f"Hello, {name}!"
 ```
 
@@ -110,9 +122,15 @@ Hypothesis and custom collectors have not been verified.
 
 ```sh
 uv sync --locked
+uv run mypy
+uv run python scripts/check_readme.py
 uv run pytest
 uv build
 ```
+
+Mypy checks the plugin, examples, scripts and tests, including the Python
+files in `tests/cases` that pytester runs in subprocesses. The README check
+applies the same settings to each Python block independently.
 
 The suite includes the examples and subprocess tests using pytester. CI
 builds the wheel from the source distribution and runs the suite against the
