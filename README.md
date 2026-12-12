@@ -29,13 +29,13 @@ scope, provider overrides and cleanup. No injection decorator is needed.
 Requires Python 3.11+, pytest 8.4 or 9, and Dishka 1.10.1 or later in the 1.x series.
 
 ```sh
-uv add --dev "pytest-dishka @ git+https://github.com/ArakcheyevAlex/pytest-dishka.git@v0.1.2"
+uv add --dev "pytest-dishka @ git+https://github.com/ArakcheyevAlex/pytest-dishka.git@v0.1.4"
 ```
 
 With pip, use the same Git URL:
 
 ```sh
-python -m pip install "pytest-dishka @ git+https://github.com/ArakcheyevAlex/pytest-dishka.git@v0.1.2"
+python -m pip install "pytest-dishka @ git+https://github.com/ArakcheyevAlex/pytest-dishka.git@v0.1.4"
 ```
 
 Pytest loads the installed plugin automatically. If you disable plugin autoload,
@@ -97,6 +97,49 @@ test receives the same instance.
 Async tests need a runner such as `pytest-asyncio`. Install it separately
 with `uv add --dev pytest-asyncio`. In strict mode use
 `@pytest_asyncio.fixture` and `@pytest.mark.asyncio` as in the async example.
+
+## Select a container by marker
+
+If your suite already marks database tests with `pg`, map that mark to a
+fixture in `pyproject.toml`. Register the marker as usual.
+
+```toml
+[tool.pytest.ini_options]
+markers = ["pg: tests that use PostgreSQL"]
+dishka_container_fixture = "request_container"
+dishka_container_fixtures = [
+    "pg = pg_request_container",
+]
+```
+
+For example, suppose both fixtures provide a `str` identifying the backend.
+These tests can run together in one invocation.
+
+```python
+import pytest
+from dishka import FromDishka
+
+
+def test_default(backend: FromDishka[str]) -> None:
+    assert backend == "memory"
+
+
+@pytest.mark.pg
+def test_database(backend: FromDishka[str]) -> None:
+    assert backend == "postgres"
+```
+
+In `pytest.ini`, put each `marker = fixture` pair on an indented line under
+`dishka_container_fixtures =`. Use valid identifiers and list each marker
+once. Unmapped marks have no effect. Multiple matching marks must select
+the same fixture or collection fails.
+
+Module-level `pytestmark`, class marks and function marks apply to all
+parameter sets. Marks on individual `pytest.param` values do not select a
+container because pytest needs the fixture signature before parametrization.
+All injected arguments use the selected fixture. Pytest handles its setup
+and teardown, including any async loop scope. The plugin never requests
+the other fixture, though tests can still request fixtures explicitly.
 
 ## Examples
 

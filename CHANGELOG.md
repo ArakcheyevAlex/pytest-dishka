@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.4
+
+- Select a container fixture by module, class or function marks with
+  `dishka_container_fixtures`. Unmatched tests keep using `dishka_container_fixture`.
+- Report invalid mappings and conflicting fixture selections during pytest startup
+  or collection.
+
 ## 0.1.2
 
 - Add Ruff to the development dependencies and run it in CI on pushes and pull requests.

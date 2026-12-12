@@ -2,7 +2,7 @@
 
 import inspect
 import sys
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from functools import wraps
 from inspect import Parameter, Signature
@@ -84,7 +84,11 @@ class Injection:
     forward_container: bool
 
     @classmethod
-    def for_test(cls, func: FunctionType, fixture: str) -> "Injection | None":
+    def for_test(
+        cls,
+        func: FunctionType,
+        select_fixture: Callable[[], str],
+    ) -> "Injection | None":
         """Hide injected parameters and request the container when needed."""
         signature = _signature(func)
         if signature is None:
@@ -110,6 +114,7 @@ class Injection:
 
         if not dependencies:
             return None
+        fixture = select_fixture()
         if not fixture.isidentifier():
             message = "dishka_container_fixture must be a fixture name"
             raise pytest.UsageError(message)

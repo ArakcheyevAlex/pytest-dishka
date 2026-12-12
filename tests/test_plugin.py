@@ -48,3 +48,77 @@ def test_unknown_dependency_type(pytester: pytest.Pytester) -> None:
 def test_unrelated_annotations_remain_lazy(pytester: pytest.Pytester) -> None:
     pytester.makepyfile(_case("lazy_annotations"))
     pytester.runpytest_subprocess("-q").assert_outcomes(passed=1)
+
+
+def test_container_selection_by_marker(pytester: pytest.Pytester) -> None:
+    pytester.makeini("""
+        [pytest]
+        asyncio_mode = auto
+        markers =
+            pg
+            slow
+            database
+        dishka_container_fixture = request_container
+        dishka_container_fixtures =
+            pg = pg_request_container
+            database = pg_request_container
+    """)
+    pytester.makeconftest(_case("marked_containers"))
+    pytester.makepyfile(
+        test_mixed=_case("mixed_suite"),
+        test_module=_case("marked_module"),
+    )
+    pytester.runpytest_subprocess("-q").assert_outcomes(passed=7)
+
+
+@pytest.mark.parametrize(
+    ("mapping", "error"),
+    [
+        ("pg", "Expected marker = fixture"),
+        ("pg = bad name", "Expected marker = fixture"),
+        ("pg = class", "avoid Python keywords"),
+        ("pg = one\n    pg = two", "duplicate marker 'pg'"),
+    ],
+)
+def test_invalid_mapping(pytester: pytest.Pytester, mapping: str, error: str) -> None:
+    pytester.makeini(f"[pytest]\ndishka_container_fixtures =\n    {mapping}")
+    result = pytester.runpytest_subprocess("-q")
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    assert error in str(result.stderr)
+
+
+def test_non_string_mapping(pytester: pytest.Pytester) -> None:
+    (pytester.path / "pyproject.toml").write_text(
+        "[tool.pytest.ini_options]\ndishka_container_fixtures = [42]\n",
+        encoding="utf-8",
+    )
+    result = pytester.runpytest_subprocess("-q")
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    assert "dishka_container_fixtures" in str(result.stderr)
+
+
+def test_conflicting_markers(pytester: pytest.Pytester) -> None:
+    pytester.makeini("""
+        [pytest]
+        markers =
+            pg
+            slow
+        dishka_container_fixtures =
+            pg = one
+            slow = two
+    """)
+    pytester.makepyfile("""
+        import pytest
+        from dishka import FromDishka
+
+        pytestmark = pytest.mark.pg
+
+        @pytest.mark.slow
+        def test_conflict(value: FromDishka[str]) -> None:
+            pass
+    """)
+    result = pytester.runpytest_subprocess("-q")
+    assert result.ret != 0
+    output = str(result.stdout) + str(result.stderr)
+    assert "test_conflict: conflicting dishka_container_fixtures" in output
+    assert "pg = one, slow = two" in output

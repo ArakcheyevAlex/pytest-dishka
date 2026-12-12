@@ -2,23 +2,90 @@
 
 from collections.abc import Generator
 from inspect import iscoroutinefunction, isfunction
-from typing import TypeAlias
+from keyword import iskeyword
+from typing import TYPE_CHECKING, TypeAlias
 
 import pytest
 
 from .injection import CollectedTest, Injection
 
+if TYPE_CHECKING:
+    from types import FunctionType
+
 CollectionNode: TypeAlias = pytest.Item | pytest.Collector
 CollectionResult: TypeAlias = CollectionNode | list[CollectionNode] | None
+_FIXTURES = pytest.StashKey[dict[str, str]]()
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
-    """Register the name of the container fixture."""
+    """Register the default container fixture and marker overrides."""
     parser.addini(
         "dishka_container_fixture",
         "Fixture providing a scoped Dishka Container or AsyncContainer",
         default="dishka_container",
     )
+    parser.addini(
+        "dishka_container_fixtures",
+        "Container fixtures by pytest marker, one marker = fixture per line",
+        type="linelist",
+    )
+
+
+def _parse_mapping(line: object) -> tuple[str, str]:
+    if isinstance(line, str):
+        marker, _, fixture = line.partition("=")
+        marker, fixture = marker.strip(), fixture.strip()
+        if marker.isidentifier() and fixture.isidentifier() and not iskeyword(fixture):
+            return marker, fixture
+    message = (
+        f"dishka_container_fixtures: invalid entry {line!r}. "
+        "Expected marker = fixture, e.g. pg = pg_request_container. "
+        "Use identifiers and avoid Python keywords for fixtures."
+    )
+    raise pytest.UsageError(message)
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Validate marker mappings once before collection."""
+    fixtures: dict[str, str] = {}
+    try:
+        lines: list[object] = config.getini("dishka_container_fixtures")
+    except TypeError as exc:
+        raise pytest.UsageError(str(exc)) from exc
+    for line in lines:
+        marker, fixture = _parse_mapping(line)
+        if marker in fixtures:
+            message = (
+                f"dishka_container_fixtures: duplicate marker {marker!r}. "
+                "Keep one entry per marker."
+            )
+            raise pytest.UsageError(message)
+        fixtures[marker] = fixture
+    config.stash[_FIXTURES] = fixtures
+
+
+def _select_fixture(collector: pytest.Collector, func: "FunctionType") -> str:
+    default: str = collector.config.getini("dishka_container_fixture")
+    fixtures = collector.config.stash[_FIXTURES]
+    if not fixtures:
+        return default
+
+    # The function has no pytest item yet. Its parents already expose their marks.
+    markers = {mark.name for mark in collector.iter_markers()}
+    direct = getattr(func, "pytestmark", [])
+    if not isinstance(direct, list):
+        direct = [direct]
+    markers.update(mark.name for mark in direct)
+    matches = {name: fixture for name, fixture in fixtures.items() if name in markers}
+    if len(set(matches.values())) > 1:
+        details = ", ".join(f"{name} = {value}" for name, value in matches.items())
+        message = (
+            f"{collector.nodeid}::{func.__name__}: "
+            "conflicting dishka_container_fixtures "
+            f"({details}). Map matching markers to one fixture or remove a marker."
+        )
+        raise pytest.UsageError(message)
+    return next(iter(matches.values()), default)
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
@@ -35,8 +102,7 @@ def pytest_pycollect_makeitem(
     if not isfunction(func) or not collector.istestfunction(obj, name):
         return (yield)
 
-    fixture: str = collector.config.getini("dishka_container_fixture")
-    injection = Injection.for_test(func, fixture)
+    injection = Injection.for_test(func, lambda: _select_fixture(collector, func))
     if injection is None:
         return (yield)
 
