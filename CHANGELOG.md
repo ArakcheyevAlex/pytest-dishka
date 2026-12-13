@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.5
+
+- Publish release distributions to PyPI from GitHub Actions using Trusted Publishing.
+- Document installation with uv and pip and link to examples from the PyPI page.
+
 ## 0.1.4
 
 - Select a container fixture by module, class or function marks with

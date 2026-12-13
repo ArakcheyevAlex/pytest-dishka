@@ -1,5 +1,10 @@
 # pytest-dishka
 
+[![PyPI version](https://img.shields.io/pypi/v/pytest-dishka)](https://pypi.org/project/pytest-dishka/)
+[![Python versions](https://img.shields.io/pypi/pyversions/pytest-dishka)](https://pypi.org/project/pytest-dishka/)
+[![CI](https://github.com/ArakcheyevAlex/pytest-dishka/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ArakcheyevAlex/pytest-dishka/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/ArakcheyevAlex/pytest-dishka/blob/main/LICENSE)
+
 Use [Dishka](https://dishka.readthedocs.io/) dependencies directly in pytest
 tests. Mark a parameter with `FromDishka[T]` and keep using pytest fixtures
 and parametrization alongside it.
@@ -24,22 +29,30 @@ def test_greeting(greeter: FromDishka[Greeter], tmp_path: Path) -> None:
 The plugin takes the container from one fixture. Your fixture controls the
 scope, provider overrides and cleanup. No injection decorator is needed.
 
-## Install from GitHub
+## Installation
 
 Requires Python 3.11+, pytest 8.4 or 9, and Dishka 1.10.1 or later in the 1.x series.
 
 ```sh
-uv add --dev "pytest-dishka @ git+https://github.com/ArakcheyevAlex/pytest-dishka.git@v0.1.4"
+uv add --dev pytest-dishka
 ```
 
-With pip, use the same Git URL:
+Or use pip.
 
 ```sh
-python -m pip install "pytest-dishka @ git+https://github.com/ArakcheyevAlex/pytest-dishka.git@v0.1.4"
+python -m pip install pytest-dishka
 ```
 
 Pytest loads the installed plugin automatically. If you disable plugin autoload,
 pass `-p pytest_dishka.plugin` and explicitly load any async runner you need.
+
+### Install from GitHub
+
+To install a specific release from source, use its Git tag.
+
+```sh
+uv add --dev "pytest-dishka @ git+https://github.com/ArakcheyevAlex/pytest-dishka.git@v0.1.5"
+```
 
 ## Quick start
 
@@ -143,9 +156,9 @@ the other fixture, though tests can still request fixtures explicitly.
 
 ## Examples
 
-- [Fixtures and parametrization](examples/test_sync.py) combines an injected service with `tmp_path`.
-- [Async request scope](examples/test_async.py) shows an injected cart and the same cart resolved directly from the container.
-- [Named components](examples/test_components.py) uses `Annotated[str, FromComponent("replica")]` to select a second provider for the same type.
+- [Fixtures and parametrization](https://github.com/ArakcheyevAlex/pytest-dishka/blob/main/examples/test_sync.py) combines an injected service with `tmp_path`.
+- [Async request scope](https://github.com/ArakcheyevAlex/pytest-dishka/blob/main/examples/test_async.py) shows an injected cart and the same cart resolved directly from the container.
+- [Named components](https://github.com/ArakcheyevAlex/pytest-dishka/blob/main/examples/test_components.py) uses `Annotated[str, FromComponent("replica")]` to select a second provider for the same type.
 
 ## Troubleshooting
 
@@ -178,8 +191,8 @@ applies the same settings to each Python block independently.
 
 The suite includes the examples and subprocess tests using pytester. CI
 builds the wheel from the source distribution and runs the suite against the
-installed package. See the [changelog](CHANGELOG.md) for version history.
+installed package. See the [changelog](https://github.com/ArakcheyevAlex/pytest-dishka/blob/main/CHANGELOG.md) for version history.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/ArakcheyevAlex/pytest-dishka/blob/main/LICENSE)
