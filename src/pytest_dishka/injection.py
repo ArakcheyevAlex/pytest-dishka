@@ -41,18 +41,17 @@ def _mentions_dishka(hint: object) -> bool:
     return isinstance(hint, str) and ("FromDishka" in hint or "FromComponent" in hint)
 
 
-def _signature(func: FunctionType) -> Signature | None:
+def _signature(func: FunctionType) -> Signature:
     if sys.version_info >= (3, 14):
         # Like pytest, inspect the source form first. Looking up actual values
         # can execute arbitrary annotation expressions during collection.
-        raw = inspect.signature(func, annotation_format=Format.STRING)
-        if not any(_mentions_dishka(p.annotation) for p in raw.parameters.values()):
-            return None
-        return inspect.signature(func, annotation_format=Format.FORWARDREF)
+        return inspect.signature(func, annotation_format=Format.STRING)
     return inspect.signature(func)
 
 
-def _dependency(func: FunctionType, param: Parameter) -> _Dependency | None:
+def _dependency(
+    func: FunctionType, param: Parameter, owner: str,
+) -> _Dependency | None:
     hint = param.annotation
     # Resolve one annotation at a time. Other fixtures may use TYPE_CHECKING.
     if isinstance(hint, str):
@@ -67,7 +66,7 @@ def _dependency(func: FunctionType, param: Parameter) -> _Dependency | None:
         resolved = get_type_hints(source, globalns=namespace, include_extras=True)
     except (NameError, TypeError, SyntaxError) as exc:
         message = (
-            f"{func.__qualname__}.{param.name}: cannot resolve Dishka annotation. "
+            f"{owner}.{param.name}: cannot resolve Dishka annotation. "
             f"Import the dependency at runtime. {exc}"
         )
         raise pytest.UsageError(message) from exc
@@ -76,7 +75,7 @@ def _dependency(func: FunctionType, param: Parameter) -> _Dependency | None:
 
 @dataclass(frozen=True)
 class Injection:
-    """Describe the fixture signature and dependencies of one test."""
+    """Describe the pytest signature and dependencies of a test or fixture."""
 
     signature: Signature
     fixture: str
@@ -88,16 +87,17 @@ class Injection:
         cls,
         func: FunctionType,
         select_fixture: Callable[[], str],
+        *,
+        owner: str | None = None,
     ) -> "Injection | None":
         """Hide injected parameters and request the container when needed."""
         signature = _signature(func)
-        if signature is None:
-            return None
 
+        owner = owner or func.__qualname__
         dependencies: dict[str, _Dependency] = {}
         visible: list[Parameter] = []
         for param in signature.parameters.values():
-            key = _dependency(func, param)
+            key = _dependency(func, param, owner)
             if key is None:
                 visible.append(param)
                 continue
@@ -106,7 +106,7 @@ class Injection:
                 Parameter.KEYWORD_ONLY,
             ):
                 message = (
-                    f"{func.__qualname__}.{param.name}: "
+                    f"{owner}.{param.name}: "
                     "injection needs a keyword argument"
                 )
                 raise pytest.UsageError(message)
@@ -128,8 +128,9 @@ class Injection:
                 not in (Parameter.POSITIONAL_OR_KEYWORD, Parameter.KEYWORD_ONLY)
             ):
                 message = (
-                    f"{func.__qualname__}: '{fixture}' "
-                    "must be a required fixture argument"
+                    f"{owner}.{fixture}: selected container "
+                    "must be a required fixture argument. "
+                    "Use a different name for the injected dependency."
                 )
                 raise pytest.UsageError(message)
         else:

@@ -104,6 +104,44 @@ dependencies from that exact instance. It never opens a nested scope or
 closes the container. If the test explicitly requests the fixture too, the
 test receives the same instance.
 
+### Mix injected and explicit dependencies
+
+Suppose `dishka_container` and `archive` each provide a backend name. Request
+both to compare them while keeping automatic injection on the selected one.
+
+```python
+import pytest
+from dishka import Container, FromDishka
+
+
+@pytest.fixture
+def backends(
+    name: FromDishka[str],
+    dishka_container: Container,
+    archive: Container,
+) -> tuple[str, str]:
+    assert name == dishka_container.get(str)
+    return name, archive.get(str)
+
+
+def test_backends(backends: tuple[str, str]) -> None:
+    assert backends == ("live", "archive")
+```
+
+Each argument triggers a Dishka lookup with its component. Dishka shares
+cached instances within their scope and resolves `cache=False` providers
+independently. A recognized annotation takes precedence over a pytest
+fixture of the same name. Keep the selected container name available as
+a required ordinary argument if you also want the container itself.
+
+An injected fixture needs function scope because the selected container
+can change between tests. Ordinary fixtures can still own a session root
+and enter a request scope per test. For a wider fixture or one managing
+a dedicated scope, request the appropriate container explicitly and call
+`get` inside that scope.
+
+### Test compatibility
+
 | Test | Container | AsyncContainer |
 | --- | --- | --- |
 | `def` | Supported | Requires an async test |
@@ -182,6 +220,9 @@ the other fixture, though tests can still request fixtures explicitly.
 | Pytest looks for a fixture named after your dependency | Check plugin discovery with `python -m pytest --trace-config`. Use the names `FromDishka` and `FromComponent` directly for deferred annotations. |
 | Pytest cannot find `dishka_container` | Define it in a visible `conftest.py` or configure the existing fixture name. |
 | A dependency type cannot be resolved during collection | Import the injected class at module level at runtime. Ordinary fixture annotations may use `TYPE_CHECKING`. |
+| A fixture has class, module, package or session scope | Switch the injected fixture to function scope or request a compatible container explicitly and call `get`. |
+| The selected container must be a required fixture argument | Rename the injected parameter or remove the default from the explicit container argument. Check marker mappings too. |
+| A container fixture returns an invalid value | Return or yield a Dishka `Container` or `AsyncContainer` from the named fixture. |
 | Dishka cannot find a provider | Check the type, component and active scope of the fixture. A request-scoped provider needs a container in that scope. |
 
 Injection applies to test functions, methods and function-scoped synchronous

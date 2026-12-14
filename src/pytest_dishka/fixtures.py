@@ -26,9 +26,17 @@ def _adapt(
     func = original.__func__ if ismethod(original) else original
     if not isfunction(func):
         return definition
-    injection = Injection.for_test(func, select_fixture)
+    injection = Injection.for_test(func, select_fixture, owner=definition.argname)
     if injection is None:
         return definition
+
+    if definition.scope != "function":
+        message = (
+            f"Fixture '{definition.argname}' has {definition.scope} scope. "
+            "For Dishka dependencies, use function scope or explicit lookup "
+            "with container.get()."
+        )
+        raise pytest.UsageError(message)
 
     wrapped = injection.wrap_sync(func)
     if ismethod(original):

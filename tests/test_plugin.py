@@ -263,3 +263,120 @@ def test_fixture_graph_errors(pytester: pytest.Pytester) -> None:
     result.assert_outcomes(errors=2)
     assert "recursive dependency" in str(result.stdout)
     assert "ScopeMismatch" in str(result.stdout)
+
+
+@pytest.mark.parametrize("scope", ["class", "module", "package", "session"])
+def test_wide_injected_fixture(pytester: pytest.Pytester, scope: str) -> None:
+    pytester.makepyfile(f"""
+        import pytest
+        from dishka import FromDishka
+
+        @pytest.fixture(name="view", scope="{scope}")
+        def make_view(source: FromDishka[str]):
+            return source
+
+        def test_view(view):
+            pass
+    """)
+    result = pytester.runpytest_subprocess("--collect-only")
+    assert result.ret != 0
+    output = str(result.stdout) + str(result.stderr)
+    assert f"Fixture 'view' has {scope} scope" in output
+    assert "use function scope or explicit lookup" in output
+
+
+@pytest.mark.parametrize(
+    ("parameter", "message"),
+    [
+        (
+            "source: FromDishka[Missing]",
+            "view.source: cannot resolve Dishka annotation",
+        ),
+        (
+            "dishka_container: FromDishka[str]",
+            "view.dishka_container: selected container",
+        ),
+    ],
+    ids=["unresolved", "collision"],
+)
+def test_fixture_annotation_error(
+    pytester: pytest.Pytester, parameter: str, message: str,
+) -> None:
+    pytester.makepyfile(f"""
+        from __future__ import annotations
+
+        import pytest
+        from dishka import FromDishka
+
+        @pytest.fixture(name="view")
+        def prepare({parameter}):
+            pass
+
+        def test_view(view):
+            pass
+    """)
+    result = pytester.runpytest_subprocess("--collect-only")
+    assert result.ret != 0
+    assert message in str(result.stdout) + str(result.stderr)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="lazy annotations")
+def test_lazy_fixture_annotations(pytester: pytest.Pytester) -> None:
+    pytester.makeconftest(_case("nested_fixtures"))
+    pytester.makepyfile("""
+        from pathlib import Path
+        from typing import Annotated
+
+        import pytest
+        from dishka import FromDishka
+
+        evaluations = []
+
+        def unexpected():
+            evaluations.append("evaluated")
+
+        @pytest.fixture
+        def combined(
+            request: TypeOnly,
+            source: FromDishka[str],
+            tmp_path: Annotated[Path, unexpected()],
+        ):
+            return tmp_path / source
+
+        def test_path(combined, tmp_path):
+            assert combined == tmp_path / "memory"
+            assert evaluations == []
+    """)
+    pytester.runpytest_subprocess("-q").assert_outcomes(passed=1)
+
+
+def test_fixture_identity(pytester: pytest.Pytester) -> None:
+    pytester.makepyfile(_case("fixture_identity"))
+    pytester.runpytest_subprocess("-q").assert_outcomes(passed=1)
+
+
+def test_invalid_fixture_container(pytester: pytest.Pytester) -> None:
+    pytester.makeini("""
+        [pytest]
+        dishka_container_fixture = backend
+    """)
+    pytester.makepyfile("""
+        import pytest
+        from dishka import FromDishka
+
+        @pytest.fixture
+        def backend():
+            return "memory"
+
+        @pytest.fixture
+        def view(source: FromDishka[str]):
+            return source
+
+        def test_view(view):
+            pass
+    """)
+    result = pytester.runpytest_subprocess("-q")
+    result.assert_outcomes(errors=1)
+    result.stdout.fnmatch_lines([
+        "*Fixture 'backend' must return a Dishka Container or AsyncContainer, got str*",
+    ])
