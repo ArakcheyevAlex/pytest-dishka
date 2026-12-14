@@ -74,7 +74,15 @@ def _annotation_locals(func: FunctionType) -> dict[str, object] | None:
         return None
     # The annotation function captures the defining class namespace and
     # enclosing names. Calling it would evaluate unrelated parameters too.
-    names = inspect.getclosurevars(annotate).nonlocals
+    names = {}
+    for name, cell in zip(
+        annotate.__code__.co_freevars, annotate.__closure__, strict=True,
+    ):
+        try:
+            names[name] = cell.cell_contents
+        except ValueError:
+            # Imports under TYPE_CHECKING can leave individual cells empty.
+            continue
     return {**names, **names.get("__classdict__", {})}
 
 

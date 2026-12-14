@@ -95,6 +95,37 @@ def test_method_annotation_scope(pytester: pytest.Pytester) -> None:
     pytester.runpytest_subprocess("-q").assert_outcomes(passed=1)
 
 
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="lazy annotations")
+def test_fixture_annotation_closure(pytester: pytest.Pytester) -> None:
+    pytester.makeconftest(_case("nested_fixtures"))
+    pytester.makepyfile("""
+        from typing import TYPE_CHECKING
+
+        import pytest
+        from dishka import FromDishka
+
+        Source = int
+
+        def make_view():
+            if TYPE_CHECKING:
+                from pathlib import Path
+
+            Source = str
+
+            @pytest.fixture
+            def view(tmp_path: Path, source: FromDishka[Source]):
+                return tmp_path / source
+
+            return view
+
+        view = make_view()
+
+        def test_read(view, tmp_path):
+            assert view == tmp_path / "memory"
+    """)
+    pytester.runpytest_subprocess("-q").assert_outcomes(passed=1)
+
+
 def test_container_selection_by_marker(pytester: pytest.Pytester) -> None:
     pytester.makeini("""
         [pytest]
