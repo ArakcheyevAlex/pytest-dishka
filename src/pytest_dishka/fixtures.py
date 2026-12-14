@@ -32,7 +32,7 @@ def _adapt(
     func = original.__func__ if ismethod(original) else original
     if not isfunction(func):
         return definition
-    injection = Injection.for_test(func, select_fixture, owner=definition.argname)
+    injection = Injection.for_callable(func, select_fixture, owner=definition.argname)
     if injection is None:
         return definition
 

@@ -50,6 +50,51 @@ def test_unrelated_annotations_remain_lazy(pytester: pytest.Pytester) -> None:
     pytester.runpytest_subprocess("-q").assert_outcomes(passed=1)
 
 
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="lazy annotations")
+def test_method_annotation_scope(pytester: pytest.Pytester) -> None:
+    pytester.makepyfile("""
+        from pathlib import Path
+        from typing import Annotated
+
+        import pytest
+        from dishka import FromComponent, Provider, Scope, make_container
+
+        COMPONENT = "default"
+        evaluations = []
+
+        def unexpected():
+            evaluations.append("evaluated")
+
+        @pytest.fixture
+        def dishka_container():
+            default = Provider(scope=Scope.APP, component="default")
+            default.provide(lambda: "primary", provides=str)
+            replica = Provider(scope=Scope.APP, component="replica")
+            replica.provide(lambda: "secondary", provides=str)
+            with make_container(default, replica) as container:
+                yield container
+
+        class TestBackend:
+            COMPONENT = "replica"
+
+            @pytest.fixture
+            def view(self, source: Annotated[str, FromComponent(COMPONENT)]):
+                return source.upper()
+
+            def test_read(
+                self,
+                request: TypeOnly,
+                tmp_path: Annotated[Path, unexpected()],
+                value: Annotated[str, FromComponent(COMPONENT)],
+                view,
+            ):
+                assert value == "secondary"
+                assert view == "SECONDARY"
+                assert evaluations == []
+    """)
+    pytester.runpytest_subprocess("-q").assert_outcomes(passed=1)
+
+
 def test_container_selection_by_marker(pytester: pytest.Pytester) -> None:
     pytester.makeini("""
         [pytest]

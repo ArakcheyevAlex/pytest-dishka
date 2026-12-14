@@ -106,7 +106,7 @@ def pytest_pycollect_makeitem(
     def select_fixture() -> str:
         return _select_fixture(collector, func)
 
-    injection = Injection.for_test(func, select_fixture)
+    injection = Injection.for_callable(func, select_fixture)
 
     # Let pytest perform parametrization and other plugins choose the item class.
     # Restore the original function even if collection raises.

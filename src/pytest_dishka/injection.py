@@ -66,6 +66,18 @@ def _signature(func: FunctionType) -> Signature:
     return inspect.signature(func)
 
 
+def _annotation_locals(func: FunctionType) -> dict[str, object] | None:
+    if sys.version_info < (3, 14):
+        return None
+    annotate = func.__annotate__
+    if not isinstance(annotate, FunctionType) or not annotate.__closure__:
+        return None
+    # The annotation function captures the defining class namespace and
+    # enclosing names. Calling it would evaluate unrelated parameters too.
+    names = inspect.getclosurevars(annotate).nonlocals
+    return {**names, **names.get("__classdict__", {})}
+
+
 def _dependency(
     func: FunctionType, param: Parameter, owner: str,
 ) -> _Dependency | None:
@@ -77,10 +89,15 @@ def _dependency(
     elif default_parse_dependency(param, hint) is None:
         return None
 
-    namespace = inspect.unwrap(func).__globals__
+    original = inspect.unwrap(func)
     source = SimpleNamespace(__annotations__={param.name: hint})
     try:
-        resolved = get_type_hints(source, globalns=namespace, include_extras=True)
+        resolved = get_type_hints(
+            source,
+            globalns=original.__globals__,
+            localns=_annotation_locals(original),
+            include_extras=True,
+        )
     except (AttributeError, NameError, TypeError, SyntaxError) as exc:
         message = (
             f"{owner}.{param.name}: cannot resolve Dishka annotation. "
@@ -100,7 +117,7 @@ class Injection:
     forward_container: bool
 
     @classmethod
-    def for_test(
+    def for_callable(
         cls,
         func: FunctionType,
         select_fixture: Callable[[], str],
@@ -208,11 +225,11 @@ class Injection:
         """Resolve dependencies before awaiting the test or fixture."""
 
         @wraps(func)
-        async def async_test(*args: object, **kwargs: object) -> _Result_co:
+        async def wrapped(*args: object, **kwargs: object) -> _Result_co:
             await self._resolve_async(kwargs)
             return await func(*args, **kwargs)
 
-        return async_test
+        return wrapped
 
     def wrap_sync(
         self,
@@ -223,7 +240,7 @@ class Injection:
         """Resolve dependencies before calling the test or fixture."""
 
         @wraps(func)
-        def sync_test(*args: object, **kwargs: object) -> _Result_co:
+        def wrapped(*args: object, **kwargs: object) -> _Result_co:
             container = self._container(kwargs)
             if isinstance(container, AsyncContainer):
                 remedy = (
@@ -240,7 +257,7 @@ class Injection:
                 kwargs[name] = container.get(key.type_hint, component=key.component)
             return func(*args, **kwargs)
 
-        return sync_test
+        return wrapped
 
     def wrap_generator(
         self,
