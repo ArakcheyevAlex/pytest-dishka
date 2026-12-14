@@ -187,6 +187,24 @@ request scope on the test loop. Use `@pytest_asyncio.fixture(loop_scope=...)`
 to set loop scope explicitly in either mode. Keep loop-bound services on
 the loop that uses them. The plugin delegates loop management to the runner.
 
+### Use a service during fixture cleanup
+
+An injected fixture can keep using the same service after `yield`. Pytest
+runs this cleanup even if the test fails, before the container fixture
+closes its scope. If lookup or setup fails before `yield`, pytest still
+tears down resources that finished setup. The plugin never closes the
+container.
+
+The [runnable example](examples/test_yield.py) adds a user during setup
+and removes it from the injected registry during teardown.
+
+| Fixture | Container | AsyncContainer |
+| --- | --- | --- |
+| `def` with `return` | Resolve synchronously | Setup error |
+| `def` with `yield` | Resolve synchronously | Setup error |
+| `async def` with `return` | Resolve synchronously | Await resolution |
+| `async def` with `yield` | Resolve synchronously | Await resolution |
+
 ## Select a container by marker
 
 If your suite already marks database tests with `pg`, map that mark to a

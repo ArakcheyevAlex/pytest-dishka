@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, TypeAlias
 import pytest
 
 from .fixtures import fixture_graph
-from .injection import CollectedTest, Injection
+from .injection import CollectedCallable, Injection
 
 if TYPE_CHECKING:
     from types import FunctionType
@@ -124,7 +124,7 @@ def pytest_pycollect_makeitem(
     for item in result if isinstance(result, list) else [result]:
         if isinstance(item, pytest.Function):
             # Use the collected callable so each method keeps its own instance.
-            test: CollectedTest[object] = item.obj
+            test: CollectedCallable[object] = item.obj
             if iscoroutinefunction(test):
                 item.obj = injection.wrap_async(test)
             else:

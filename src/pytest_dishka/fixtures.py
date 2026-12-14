@@ -4,13 +4,19 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass, field
-from inspect import iscoroutinefunction, isfunction, ismethod
+from inspect import (
+    isasyncgenfunction,
+    iscoroutinefunction,
+    isfunction,
+    isgeneratorfunction,
+    ismethod,
+)
 from types import MethodType
 from typing import TYPE_CHECKING, overload
 
 import pytest
 
-from .injection import CollectedTest, Injection
+from .injection import CollectedCallable, Injection
 
 if TYPE_CHECKING:
     from _pytest.nodes import Node
@@ -38,8 +44,12 @@ def _adapt(
         )
         raise pytest.UsageError(message)
 
-    wrapped: CollectedTest[object]
-    if iscoroutinefunction(func):
+    wrapped: CollectedCallable[object]
+    if isasyncgenfunction(func):
+        wrapped = injection.wrap_async_generator(func)
+    elif isgeneratorfunction(func):
+        wrapped = injection.wrap_generator(func, fixture_name=definition.argname)
+    elif iscoroutinefunction(func):
         wrapped = injection.wrap_async(func)
     else:
         wrapped = injection.wrap_sync(func, fixture_name=definition.argname)

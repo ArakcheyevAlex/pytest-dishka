@@ -3,7 +3,7 @@
 import ast
 import inspect
 import sys
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from dataclasses import dataclass
 from functools import wraps
 from inspect import Parameter, Signature
@@ -20,11 +20,11 @@ if sys.version_info >= (3, 14):
 _Result_co = TypeVar("_Result_co", covariant=True)
 
 
-class CollectedTest(Protocol[_Result_co]):
-    """Represent a test called with dynamically collected fixture arguments."""
+class CollectedCallable(Protocol[_Result_co]):
+    """Represent a test or fixture called with collected arguments."""
 
     def __call__(self, *args: object, **kwargs: object) -> _Result_co:
-        """Run the test and preserve its return type."""
+        """Preserve the callable's return type."""
         ...
 
 
@@ -176,33 +176,50 @@ class Injection:
             )
         return container
 
+    async def _resolve_async(self, kwargs: dict[str, object]) -> None:
+        container = self._container(kwargs)
+        for name, key in self.dependencies.items():
+            if isinstance(container, AsyncContainer):
+                kwargs[name] = await container.get(
+                    key.type_hint,
+                    component=key.component,
+                )
+            else:
+                kwargs[name] = container.get(key.type_hint, component=key.component)
+
+    def wrap_async_generator(
+        self,
+        func: CollectedCallable[AsyncIterator[_Result_co]],
+    ) -> CollectedCallable[AsyncIterator[_Result_co]]:
+        """Keep the async generator visible to the runner."""
+
+        @wraps(func)
+        async def fixture(*args: object, **kwargs: object) -> AsyncIterator[_Result_co]:
+            await self._resolve_async(kwargs)
+            async for value in func(*args, **kwargs):
+                yield value
+
+        return fixture
+
     def wrap_async(
         self,
-        func: CollectedTest[Awaitable[_Result_co]],
-    ) -> CollectedTest[Awaitable[_Result_co]]:
+        func: CollectedCallable[Awaitable[_Result_co]],
+    ) -> CollectedCallable[Awaitable[_Result_co]]:
         """Resolve dependencies before awaiting the test or fixture."""
 
         @wraps(func)
         async def async_test(*args: object, **kwargs: object) -> _Result_co:
-            container = self._container(kwargs)
-            for name, key in self.dependencies.items():
-                if isinstance(container, AsyncContainer):
-                    kwargs[name] = await container.get(
-                        key.type_hint,
-                        component=key.component,
-                    )
-                else:
-                    kwargs[name] = container.get(key.type_hint, component=key.component)
+            await self._resolve_async(kwargs)
             return await func(*args, **kwargs)
 
         return async_test
 
     def wrap_sync(
         self,
-        func: CollectedTest[_Result_co],
+        func: CollectedCallable[_Result_co],
         *,
         fixture_name: str | None = None,
-    ) -> CollectedTest[_Result_co]:
+    ) -> CollectedCallable[_Result_co]:
         """Resolve dependencies before calling the test or fixture."""
 
         @wraps(func)
@@ -224,3 +241,18 @@ class Injection:
             return func(*args, **kwargs)
 
         return sync_test
+
+    def wrap_generator(
+        self,
+        func: CollectedCallable[Iterator[_Result_co]],
+        *,
+        fixture_name: str,
+    ) -> CollectedCallable[Iterator[_Result_co]]:
+        """Let pytest advance the fixture through setup and teardown."""
+        resolve = self.wrap_sync(func, fixture_name=fixture_name)
+
+        @wraps(func)
+        def fixture(*args: object, **kwargs: object) -> Iterator[_Result_co]:
+            yield from resolve(*args, **kwargs)
+
+        return fixture

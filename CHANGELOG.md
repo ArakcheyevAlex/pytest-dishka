@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Automatically inject `FromDishka` dependencies into function-scoped pytest
+  fixtures. Both sync and async fixtures can return a value or yield it
+  and use the same dependencies during cleanup.
+- Require pytest 9.0 or later within the 9.x series.
+
 ## 0.1.5
 
 - Publish release distributions to PyPI from GitHub Actions using Trusted Publishing.

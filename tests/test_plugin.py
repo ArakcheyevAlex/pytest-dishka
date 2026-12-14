@@ -473,3 +473,51 @@ def test_async_factories(pytester: pytest.Pytester, mode: str) -> None:
     pytester.runpytest_subprocess("-q", f"--asyncio-mode={mode}").assert_outcomes(
         passed=2,
     )
+
+
+@pytest.mark.parametrize(
+    ("suite", "mode", "container"),
+    [
+        ("TestSync", "strict", "dishka_container"),
+        ("TestAsync", "strict", "async_container"),
+        ("TestAsync", "strict", "dishka_container"),
+        ("TestAsync", "auto", "async_container"),
+        ("TestAsync", "auto", "dishka_container"),
+    ],
+)
+def test_yield_cleanup(
+    pytester: pytest.Pytester, suite: str, mode: str, container: str,
+) -> None:
+    case = _case("yield_fixture")
+    if mode == "auto":
+        case = case.replace("@pytest_asyncio.fixture", "@pytest.fixture")
+    path = pytester.makepyfile(case)
+    result = pytester.runpytest_subprocess(
+        "-q", f"{path}::{suite}", f"--asyncio-mode={mode}",
+        "-o", f"dishka_container_fixture={container}",
+    )
+    result.assert_outcomes(passed=1, failed=1, errors=2)
+    result.stdout.fnmatch_lines([
+        "*RuntimeError: setup failed*",
+        "*LookupError: lookup failed*",
+        "*Failed: test failed*",
+    ])
+    assert (pytester.path / "events").read_text(encoding="utf-8").splitlines() == [
+        "open", "setup", "pass", "cleanup", "owner", "closed",
+        "open", "setup", "fail", "cleanup", "owner", "closed",
+        "open", "setup", "owner", "closed",
+        "open", "lookup", "owner", "closed",
+    ]
+
+
+def test_async_container_in_sync_generator(pytester: pytest.Pytester) -> None:
+    path = pytester.makepyfile(_case("yield_fixture"))
+    result = pytester.runpytest_subprocess(
+        "-q", f"{path}::TestSync::test_use[pass]",
+        "-o", "dishka_container_fixture=async_container",
+    )
+    result.assert_outcomes(errors=1)
+    result.stdout.fnmatch_lines([
+        "*returned an AsyncContainer*async setup*view*synchronous Container*",
+    ])
+    assert (pytester.path / "events").read_text(encoding="utf-8") == "owner\n"
