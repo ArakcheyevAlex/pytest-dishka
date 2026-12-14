@@ -1,11 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Automatically inject `FromDishka` dependencies into function-scoped pytest
   fixtures. Both sync and async fixtures can return a value or yield it
   and use the same dependencies during cleanup.
-- Require pytest 9.0 or later within the 9.x series.
+- **Breaking change:** pytest 8 is no longer supported. Upgrade to pytest 9
+  (`pytest>=9.0,<10`) before installing this release.
 
 ## 0.1.5
 

@@ -51,7 +51,7 @@ pass `-p pytest_dishka.plugin` and explicitly load any async runner you need.
 To install a specific release from source, use its Git tag.
 
 ```sh
-uv add --dev "pytest-dishka @ git+https://github.com/ArakcheyevAlex/pytest-dishka.git@v0.1.5"
+uv add --dev "pytest-dishka @ git+https://github.com/ArakcheyevAlex/pytest-dishka.git@v0.2.0"
 ```
 
 ## Quick start
