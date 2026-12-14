@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/ArakcheyevAlex/pytest-dishka/blob/main/LICENSE)
 
 Use [Dishka](https://dishka.readthedocs.io/) dependencies directly in pytest
-tests. Mark a parameter with `FromDishka[T]` and keep using pytest fixtures
+tests and function-scoped fixtures. Mark a parameter with `FromDishka[T]` and keep using pytest fixtures
 and parametrization alongside it.
 
 ```python
@@ -31,7 +31,7 @@ scope, provider overrides and cleanup. No injection decorator is needed.
 
 ## Installation
 
-Requires Python 3.11+, pytest 8.4 or 9, and Dishka 1.10.1 or later in the 1.x series.
+Requires Python 3.11+, pytest 9.x, and Dishka 1.10.1 or later in the 1.x series.
 
 ```sh
 uv add --dev pytest-dishka
@@ -83,9 +83,11 @@ def test_greeting(greeter: FromDishka[Greeter], name: str) -> None:
     assert greeter.greet(name) == f"Hello, {name}!"
 ```
 
-Move the fixture to `conftest.py` to share it. A nested `conftest.py` can
-override it for a subset of tests. Tests without injected parameters do not
-request this fixture automatically.
+Move `dishka_container` to `conftest.py` to share it. Define another fixture
+of the same name in `tests/integration/conftest.py` to supply a different
+container for that directory. Pytest uses the local fixture for both direct
+and nested injection. Tests whose fixture graph has no injected parameters
+need no container.
 
 ## Use an existing container
 
@@ -102,14 +104,106 @@ dependencies from that exact instance. It never opens a nested scope or
 closes the container. If the test explicitly requests the fixture too, the
 test receives the same instance.
 
+### Mix injected and explicit dependencies
+
+Suppose `dishka_container` and `archive` each provide a backend name. Request
+both to compare them while keeping automatic injection on the selected one.
+
+```python
+import pytest
+from dishka import Container, FromDishka
+
+
+@pytest.fixture
+def backends(
+    name: FromDishka[str],
+    dishka_container: Container,
+    archive: Container,
+) -> tuple[str, str]:
+    assert name == dishka_container.get(str)
+    return name, archive.get(str)
+
+
+def test_backends(backends: tuple[str, str]) -> None:
+    assert backends == ("live", "archive")
+```
+
+Each argument triggers a Dishka lookup with its component. Dishka shares
+cached instances within their scope and resolves `cache=False` providers
+independently. A recognized annotation takes precedence over a pytest
+fixture of the same name. Keep the selected container name available as
+a required ordinary argument if you also want the container itself.
+
+An injected fixture needs function scope because the selected container
+can change between tests. Ordinary fixtures can still own a session root
+and enter a request scope per test. For a wider fixture or one managing
+a dedicated scope, request the appropriate container explicitly and call
+`get` inside that scope.
+
+### Test compatibility
+
 | Test | Container | AsyncContainer |
 | --- | --- | --- |
 | `def` | Supported | Requires an async test |
 | `async def` | Supported | Supported |
 
-Async tests need a runner such as `pytest-asyncio`. Install it separately
-with `uv add --dev pytest-asyncio`. In strict mode use
-`@pytest_asyncio.fixture` and `@pytest.mark.asyncio` as in the async example.
+### Return a synchronous factory from async setup
+
+A fixture can await dependency resolution once and return a callable that
+tests use without `await`. For example, given a container providing a
+request-scoped list of items, build a function that adds an item.
+
+```python
+from collections.abc import Callable
+
+import pytest_asyncio
+from dishka import FromDishka
+
+
+@pytest_asyncio.fixture
+async def add_item(items: FromDishka[list[str]]) -> Callable[[str], list[str]]:
+    def add(item: str) -> list[str]:
+        items.append(item)
+        return items
+
+    return add
+
+
+def test_order(add_item: Callable[[str], list[str]]) -> None:
+    assert add_item("tea") == ["tea"]
+```
+
+Async setup works with either container type. Synchronous fixtures require
+a synchronous `Container`, even when the consuming test is async.
+
+Install the runner with `uv add --dev pytest-asyncio`. In strict mode use
+`@pytest_asyncio.fixture` for async fixtures and `@pytest.mark.asyncio` for
+async tests. With `asyncio_mode = "auto"`, ordinary `@pytest.fixture` works
+for async fixtures and async tests need no marker.
+
+In the [runnable example](examples/test_async.py), the session fixture owns
+the root on the session loop. A function fixture enters and closes a fresh
+request scope on the test loop. Use `@pytest_asyncio.fixture(loop_scope=...)`
+to set loop scope explicitly in either mode. Keep loop-bound services on
+the loop that uses them. The plugin delegates loop management to the runner.
+
+### Use a service during fixture cleanup
+
+An injected fixture can keep using the same service after `yield`. Pytest
+runs this cleanup even if the test fails, before the container fixture
+closes its scope. If lookup or setup fails before `yield`, pytest still
+tears down resources that finished setup. The plugin never closes the
+container.
+
+The [runnable example](examples/test_yield.py) adds a user during setup
+and removes it from the injected registry during teardown.
+
+| Fixture | Container | AsyncContainer |
+| --- | --- | --- |
+| `def` with `return` | Resolve synchronously | Setup error |
+| `def` with `yield` | Resolve synchronously | Setup error |
+| `async def` with `return` | Resolve synchronously | Await resolution |
+| `async def` with `yield` | Resolve synchronously | Await resolution |
 
 ## Select a container by marker
 
@@ -133,14 +227,27 @@ import pytest
 from dishka import FromDishka
 
 
-def test_default(backend: FromDishka[str]) -> None:
-    assert backend == "memory"
+@pytest.fixture
+def view(backend: FromDishka[str]) -> str:
+    return backend.upper()
+
+
+@pytest.fixture
+def title(view: str) -> str:
+    return f"Backend: {view}"
+
+
+def test_default(title: str) -> None:
+    assert title == "Backend: MEMORY"
 
 
 @pytest.mark.pg
-def test_database(backend: FromDishka[str]) -> None:
-    assert backend == "postgres"
+def test_database(title: str) -> None:
+    assert title == "Backend: POSTGRES"
 ```
+
+The mark on `test_database` selects `pg_request_container` for `view` through
+`title`. Neither test needs to request a container or a service directly.
 
 In `pytest.ini`, put each `marker = fixture` pair on an indented line under
 `dishka_container_fixtures =`. Use valid identifiers and list each marker
@@ -167,10 +274,13 @@ the other fixture, though tests can still request fixtures explicitly.
 | Pytest looks for a fixture named after your dependency | Check plugin discovery with `python -m pytest --trace-config`. Use the names `FromDishka` and `FromComponent` directly for deferred annotations. |
 | Pytest cannot find `dishka_container` | Define it in a visible `conftest.py` or configure the existing fixture name. |
 | A dependency type cannot be resolved during collection | Import the injected class at module level at runtime. Ordinary fixture annotations may use `TYPE_CHECKING`. |
+| A fixture has class, module, package or session scope | Switch the injected fixture to function scope or request a compatible container explicitly and call `get`. |
+| The selected container must be a required fixture argument | Rename the injected parameter or remove the default from the explicit container argument. Check marker mappings too. |
+| A container fixture returns an invalid value | Return or yield a Dishka `Container` or `AsyncContainer` from the named fixture. |
 | Dishka cannot find a provider | Check the type, component and active scope of the fixture. A request-scoped provider needs a container in that scope. |
 
-Injection applies to test functions and methods. Inside fixture functions,
-request the container and call its `get` method. Parametrize ordinary test
+Injection applies to test functions, methods and function-scoped
+fixtures. Parametrize ordinary test
 arguments or the container fixture itself. Reserve injected names for Dishka.
 Hypothesis and custom collectors have not been verified.
 

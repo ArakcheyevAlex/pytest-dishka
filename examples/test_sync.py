@@ -20,8 +20,13 @@ def dishka_container() -> Iterator[Container]:
         yield container
 
 
+@pytest.fixture
+def message(greeter: FromDishka[Greeter], name: str, tmp_path: Path) -> Path:
+    path = tmp_path / "welcome.txt"
+    path.write_text(greeter.greet(name), encoding="utf-8")
+    return path
+
+
 @pytest.mark.parametrize("name", ["Ada", "Grace"])
-def test_welcome(greeter: FromDishka[Greeter], name: str, tmp_path: Path) -> None:
-    message = tmp_path / "welcome.txt"
-    message.write_text(greeter.greet(name), encoding="utf-8")
+def test_welcome(message: Path, name: str) -> None:
     assert message.read_text(encoding="utf-8") == f"Hello, {name}!"

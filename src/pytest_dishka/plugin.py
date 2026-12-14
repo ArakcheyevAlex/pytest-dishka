@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING, TypeAlias
 
 import pytest
 
-from .injection import CollectedTest, Injection
+from .fixtures import fixture_graph
+from .injection import CollectedCallable, Injection
 
 if TYPE_CHECKING:
     from types import FunctionType
@@ -102,20 +103,28 @@ def pytest_pycollect_makeitem(
     if not isfunction(func) or not collector.istestfunction(obj, name):
         return (yield)
 
-    injection = Injection.for_test(func, lambda: _select_fixture(collector, func))
-    if injection is None:
-        return (yield)
+    def select_fixture() -> str:
+        return _select_fixture(collector, func)
+
+    injection = Injection.for_callable(func, select_fixture)
 
     # Let pytest perform parametrization and other plugins choose the item class.
     # Restore the original function even if collection raises.
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(func, "__signature__", injection.signature, raising=False)
+    with (
+        fixture_graph(collector.session, select_fixture),
+        pytest.MonkeyPatch.context() as patch,
+    ):
+        if injection is not None:
+            patch.setattr(func, "__signature__", injection.signature, raising=False)
         result = yield
+
+    if injection is None:
+        return result
 
     for item in result if isinstance(result, list) else [result]:
         if isinstance(item, pytest.Function):
             # Use the collected callable so each method keeps its own instance.
-            test: CollectedTest[object] = item.obj
+            test: CollectedCallable[object] = item.obj
             if iscoroutinefunction(test):
                 item.obj = injection.wrap_async(test)
             else:
