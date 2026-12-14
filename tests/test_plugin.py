@@ -488,6 +488,18 @@ def test_async_factories(pytester: pytest.Pytester, mode: str) -> None:
 def test_yield_cleanup(
     pytester: pytest.Pytester, suite: str, mode: str, container: str,
 ) -> None:
+    pytester.makeconftest(r"""
+        from pathlib import Path
+
+        import pytest
+
+        @pytest.hookimpl(tryfirst=True)
+        def pytest_runtest_makereport(item, call):
+            if call.when == "setup" and call.excinfo is not None:
+                error = call.excinfo.value
+                with Path("errors").open("a", encoding="utf-8") as log:
+                    log.write(f"{item.nodeid} {type(error).__name__}: {error}\n")
+    """)
     case = _case("yield_fixture")
     if mode == "auto":
         case = case.replace("@pytest_asyncio.fixture", "@pytest.fixture")
@@ -497,11 +509,11 @@ def test_yield_cleanup(
         "-o", f"dishka_container_fixture={container}",
     )
     result.assert_outcomes(passed=1, failed=1, errors=2)
-    result.stdout.fnmatch_lines([
-        "*RuntimeError: setup failed*",
-        "*LookupError: lookup failed*",
-        "*Failed: test failed*",
-    ])
+    result.stdout.fnmatch_lines(["*Failed: test failed*"])
+    assert (pytester.path / "errors").read_text(encoding="utf-8").splitlines() == [
+        f"{path.name}::{suite}::test_use[setup] RuntimeError: setup failed",
+        f"{path.name}::{suite}::test_lookup LookupError: lookup failed",
+    ]
     assert (pytester.path / "events").read_text(encoding="utf-8").splitlines() == [
         "open", "setup", "pass", "cleanup", "owner", "closed",
         "open", "setup", "fail", "cleanup", "owner", "closed",
