@@ -1,6 +1,7 @@
 """Build the pytest-facing signature and resolve dependencies at call time."""
 
 import ast
+import builtins
 import inspect
 import sys
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
@@ -66,24 +67,31 @@ def _signature(func: FunctionType) -> Signature:
     return inspect.signature(func)
 
 
-def _annotation_locals(func: FunctionType) -> dict[str, object] | None:
+def _annotation_namespace(func: FunctionType) -> dict[str, object]:
     if sys.version_info < (3, 14):
-        return None
+        return func.__globals__
     annotate = func.__annotate__
     if not isinstance(annotate, FunctionType) or not annotate.__closure__:
-        return None
+        return func.__globals__
     # The annotation function captures the defining class namespace and
     # enclosing names. Calling it would evaluate unrelated parameters too.
-    names = {}
+    names = func.__globals__.copy()
+    original = names.get("__builtins__", builtins)
+    builtin_names = (original if isinstance(original, dict) else vars(original)).copy()
+    names["__builtins__"] = builtin_names
     for name, cell in zip(
         annotate.__code__.co_freevars, annotate.__closure__, strict=True,
     ):
         try:
             names[name] = cell.cell_contents
         except ValueError:
-            # Imports under TYPE_CHECKING can leave individual cells empty.
-            continue
-    return {**names, **names.get("__classdict__", {})}
+            # Empty cells shadow globals and builtins. Let lookup fail only
+            # when the selected annotation actually reads this name.
+            names.pop(name, None)
+            builtin_names.pop(name, None)
+    if "__classdict__" in annotate.__code__.co_freevars:
+        names.update(names.get("__classdict__", {}))
+    return names
 
 
 def _dependency(
@@ -102,8 +110,7 @@ def _dependency(
     try:
         resolved = get_type_hints(
             source,
-            globalns=original.__globals__,
-            localns=_annotation_locals(original),
+            globalns=_annotation_namespace(original),
             include_extras=True,
         )
     except (AttributeError, NameError, TypeError, SyntaxError) as exc:

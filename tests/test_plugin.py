@@ -126,6 +126,39 @@ def test_fixture_annotation_closure(pytester: pytest.Pytester) -> None:
     pytester.runpytest_subprocess("-q").assert_outcomes(passed=1)
 
 
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="lazy annotations")
+def test_empty_dependency_cell_shadows_global(pytester: pytest.Pytester) -> None:
+    pytester.makeconftest(_case("nested_fixtures"))
+    pytester.makepyfile("""
+        from typing import TYPE_CHECKING
+
+        import pytest
+        from dishka import FromDishka
+
+        Source = str
+
+        def make_view():
+            if TYPE_CHECKING:
+                from pathlib import Path as Source
+
+            @pytest.fixture
+            def view(source: FromDishka[Source]):
+                return source
+
+            return view
+
+        view = make_view()
+
+        def test_read(view):
+            assert view == "memory"
+    """)
+    result = pytester.runpytest_subprocess("--collect-only")
+    assert result.ret != 0
+    output = str(result.stdout) + str(result.stderr)
+    assert "view.source: cannot resolve Dishka annotation" in output
+    assert "Source" in output
+
+
 def test_container_selection_by_marker(pytester: pytest.Pytester) -> None:
     pytester.makeini("""
         [pytest]
