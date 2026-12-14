@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, NamedTuple
 
 import pytest
 from dishka import Container, FromComponent, FromDishka, Provider, Scope, make_container
@@ -41,7 +41,12 @@ def service() -> Service:
     pytest.fail("the injected parameter should take precedence")
 
 
-Sources = tuple[Container, Service, Service, Token, Token]
+class Sources(NamedTuple):
+    container: Container
+    service: Service
+    replica: Service
+    first: Token
+    second: Token
 
 
 @pytest.fixture
@@ -54,7 +59,7 @@ def sources(
 ) -> Sources:
     assert replica is dishka_container.get(Service, component="replica")
     assert replica is not service
-    return dishka_container, service, replica, first, second
+    return Sources(dishka_container, service, replica, first, second)
 
 
 @pytest.fixture
@@ -62,7 +67,7 @@ def nested(
     sources: Sources,
     service: FromDishka[Service],
 ) -> Sources:
-    assert service is sources[1]
+    assert service is sources.service
     return sources
 
 
@@ -73,12 +78,11 @@ def test_access(
     dishka_container: Container,
     second_container: Container,
 ) -> None:
-    selected, cached, replica, first, second = nested
-    assert selected is dishka_container
-    assert cached is service is dishka_container.get(Service)
+    assert nested.container is dishka_container
+    assert nested.service is service is dishka_container.get(Service)
     other = second_container.get(Service)
     assert other is not service
-    assert other is not replica
-    assert first is not second
-    assert token is not first
-    assert token is not second
+    assert other is not nested.replica
+    assert nested.first is not nested.second
+    assert token is not nested.first
+    assert token is not nested.second

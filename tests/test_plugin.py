@@ -293,11 +293,15 @@ def test_wide_injected_fixture(pytester: pytest.Pytester, scope: str) -> None:
             "view.source: cannot resolve Dishka annotation",
         ),
         (
+            "source: FromDishka[pytest.Missing]",
+            "view.source: cannot resolve Dishka annotation",
+        ),
+        (
             "dishka_container: FromDishka[str]",
             "view.dishka_container: selected container",
         ),
     ],
-    ids=["unresolved", "collision"],
+    ids=["unresolved", "missing-attribute", "collision"],
 )
 def test_fixture_annotation_error(
     pytester: pytest.Pytester, parameter: str, message: str,
@@ -380,3 +384,31 @@ def test_invalid_fixture_container(pytester: pytest.Pytester) -> None:
     result.stdout.fnmatch_lines([
         "*Fixture 'backend' must return a Dishka Container or AsyncContainer, got str*",
     ])
+
+
+def test_unrelated_dishka_names(pytester: pytest.Pytester) -> None:
+    pytester.makeconftest(_case("nested_fixtures"))
+    pytester.makepyfile("""
+        from __future__ import annotations
+
+        from pathlib import Path
+        from typing import Annotated
+
+        import pytest
+        from dishka import FromDishka
+
+        def unexpected():
+            raise AssertionError("unrelated metadata evaluated")
+
+        @pytest.fixture
+        def combined(
+            request: FromComponentSettings,
+            tmp_path: Annotated[Path, "FromDishka", unexpected()],
+            source: "FromDishka[str]",
+        ):
+            return tmp_path / source
+
+        def test_path(combined, tmp_path):
+            assert combined == tmp_path / "memory"
+    """)
+    pytester.runpytest_subprocess("-q").assert_outcomes(passed=1)

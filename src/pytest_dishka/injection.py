@@ -1,5 +1,6 @@
 """Build the pytest-facing signature and resolve dependencies at call time."""
 
+import ast
 import inspect
 import sys
 from collections.abc import Awaitable, Callable
@@ -37,8 +38,24 @@ class _Dependency(Protocol):
     def component(self) -> Component | None: ...
 
 
-def _mentions_dishka(hint: object) -> bool:
-    return isinstance(hint, str) and ("FromDishka" in hint or "FromComponent" in hint)
+def _mentions_dishka(hint: str) -> bool:
+    """Ignore lookalike names and string metadata before resolving the hint."""
+    if "FromDishka" not in hint and "FromComponent" not in hint:
+        return False
+    try:
+        expr = ast.parse(hint, mode="eval").body
+    except SyntaxError:
+        # Keep the resolution diagnostic for malformed dependency hints.
+        return True
+    if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
+        return _mentions_dishka(expr.value)
+    for node in ast.walk(expr):
+        match node:
+            case ast.Name(id="FromDishka" | "FromComponent") | ast.Attribute(
+                attr="FromDishka" | "FromComponent",
+            ):
+                return True
+    return False
 
 
 def _signature(func: FunctionType) -> Signature:
@@ -64,7 +81,7 @@ def _dependency(
     source = SimpleNamespace(__annotations__={param.name: hint})
     try:
         resolved = get_type_hints(source, globalns=namespace, include_extras=True)
-    except (NameError, TypeError, SyntaxError) as exc:
+    except (AttributeError, NameError, TypeError, SyntaxError) as exc:
         message = (
             f"{owner}.{param.name}: cannot resolve Dishka annotation. "
             f"Import the dependency at runtime. {exc}"
