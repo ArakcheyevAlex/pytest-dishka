@@ -412,3 +412,64 @@ def test_unrelated_dishka_names(pytester: pytest.Pytester) -> None:
             assert combined == tmp_path / "memory"
     """)
     pytester.runpytest_subprocess("-q").assert_outcomes(passed=1)
+
+
+def test_async_view_from_sync_container(pytester: pytest.Pytester) -> None:
+    pytester.makepyfile("""
+        import pytest
+        import pytest_asyncio
+        from dishka import FromDishka, Provider, Scope, make_container
+
+        @pytest.fixture
+        def dishka_container():
+            provider = Provider(scope=Scope.APP)
+            provider.provide(lambda: "tea", provides=str)
+            container = make_container(provider)
+            yield container
+            container.close()
+
+        @pytest_asyncio.fixture
+        async def view(source: FromDishka[str]):
+            return source.upper()
+
+        def test_view(view):
+            assert view == "TEA"
+    """)
+    pytester.runpytest_subprocess("-q").assert_outcomes(passed=1)
+
+
+def test_async_container_in_sync_fixture(pytester: pytest.Pytester) -> None:
+    pytester.makepyfile("""
+        import pytest
+        import pytest_asyncio
+        from dishka import FromDishka, make_async_container
+
+        @pytest_asyncio.fixture
+        async def dishka_container():
+            async with make_async_container() as container:
+                yield container
+
+        @pytest.fixture
+        def view(source: FromDishka[str]):
+            pytest.fail("fixture body ran")
+
+        def test_view(view):
+            pytest.fail("test body ran")
+    """)
+    result = pytester.runpytest_subprocess("-q")
+    result.assert_outcomes(errors=1)
+    result.stdout.fnmatch_lines([
+        "*returned an AsyncContainer*async setup*view*synchronous Container*",
+    ])
+
+
+@pytest.mark.parametrize("mode", ["auto", "strict"])
+def test_async_factories(pytester: pytest.Pytester, mode: str) -> None:
+    case = _case("async_factories")
+    if mode == "auto":
+        case = case.replace("@pytest_asyncio.fixture\n", "@pytest.fixture\n")
+        case = case.replace("@pytest.mark.asyncio\n", "")
+    pytester.makepyfile(case)
+    pytester.runpytest_subprocess("-q", f"--asyncio-mode={mode}").assert_outcomes(
+        passed=2,
+    )

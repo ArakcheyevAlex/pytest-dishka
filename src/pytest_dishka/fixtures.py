@@ -4,13 +4,13 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass, field
-from inspect import isfunction, ismethod
+from inspect import iscoroutinefunction, isfunction, ismethod
 from types import MethodType
 from typing import TYPE_CHECKING, overload
 
 import pytest
 
-from .injection import Injection
+from .injection import CollectedTest, Injection
 
 if TYPE_CHECKING:
     from _pytest.nodes import Node
@@ -38,7 +38,11 @@ def _adapt(
         )
         raise pytest.UsageError(message)
 
-    wrapped = injection.wrap_sync(func)
+    wrapped: CollectedTest[object]
+    if iscoroutinefunction(func):
+        wrapped = injection.wrap_async(func)
+    else:
+        wrapped = injection.wrap_sync(func, fixture_name=definition.argname)
     if ismethod(original):
         wrapped = MethodType(wrapped, original.__self__)
 

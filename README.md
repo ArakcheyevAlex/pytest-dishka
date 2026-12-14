@@ -147,9 +147,45 @@ a dedicated scope, request the appropriate container explicitly and call
 | `def` | Supported | Requires an async test |
 | `async def` | Supported | Supported |
 
-Async tests need a runner such as `pytest-asyncio`. Install it separately
-with `uv add --dev pytest-asyncio`. In strict mode use
-`@pytest_asyncio.fixture` and `@pytest.mark.asyncio` as in the async example.
+### Return a synchronous factory from async setup
+
+A fixture can await dependency resolution once and return a callable that
+tests use without `await`. For example, given a container providing a
+request-scoped list of items, build a function that adds an item.
+
+```python
+from collections.abc import Callable
+
+import pytest_asyncio
+from dishka import FromDishka
+
+
+@pytest_asyncio.fixture
+async def add_item(items: FromDishka[list[str]]) -> Callable[[str], list[str]]:
+    def add(item: str) -> list[str]:
+        items.append(item)
+        return items
+
+    return add
+
+
+def test_order(add_item: Callable[[str], list[str]]) -> None:
+    assert add_item("tea") == ["tea"]
+```
+
+Async setup works with either container type. Synchronous fixtures require
+a synchronous `Container`, even when the consuming test is async.
+
+Install the runner with `uv add --dev pytest-asyncio`. In strict mode use
+`@pytest_asyncio.fixture` for async fixtures and `@pytest.mark.asyncio` for
+async tests. With `asyncio_mode = "auto"`, ordinary `@pytest.fixture` works
+for async fixtures and async tests need no marker.
+
+In the [runnable example](examples/test_async.py), the session fixture owns
+the root on the session loop. A function fixture enters and closes a fresh
+request scope on the test loop. Use `@pytest_asyncio.fixture(loop_scope=...)`
+to set loop scope explicitly in either mode. Keep loop-bound services on
+the loop that uses them. The plugin delegates loop management to the runner.
 
 ## Select a container by marker
 
@@ -225,7 +261,7 @@ the other fixture, though tests can still request fixtures explicitly.
 | A container fixture returns an invalid value | Return or yield a Dishka `Container` or `AsyncContainer` from the named fixture. |
 | Dishka cannot find a provider | Check the type, component and active scope of the fixture. A request-scoped provider needs a container in that scope. |
 
-Injection applies to test functions, methods and function-scoped synchronous
+Injection applies to test functions, methods and function-scoped
 fixtures. Parametrize ordinary test
 arguments or the container fixture itself. Reserve injected names for Dishka.
 Hypothesis and custom collectors have not been verified.

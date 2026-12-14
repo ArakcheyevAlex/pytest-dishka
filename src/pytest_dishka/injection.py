@@ -180,7 +180,7 @@ class Injection:
         self,
         func: CollectedTest[Awaitable[_Result_co]],
     ) -> CollectedTest[Awaitable[_Result_co]]:
-        """Resolve dependencies before awaiting the collected test."""
+        """Resolve dependencies before awaiting the test or fixture."""
 
         @wraps(func)
         async def async_test(*args: object, **kwargs: object) -> _Result_co:
@@ -197,16 +197,26 @@ class Injection:
 
         return async_test
 
-    def wrap_sync(self, func: CollectedTest[_Result_co]) -> CollectedTest[_Result_co]:
-        """Resolve dependencies before calling the collected test."""
+    def wrap_sync(
+        self,
+        func: CollectedTest[_Result_co],
+        *,
+        fixture_name: str | None = None,
+    ) -> CollectedTest[_Result_co]:
+        """Resolve dependencies before calling the test or fixture."""
 
         @wraps(func)
         def sync_test(*args: object, **kwargs: object) -> _Result_co:
             container = self._container(kwargs)
             if isinstance(container, AsyncContainer):
+                remedy = (
+                    f"async setup for fixture '{fixture_name}'"
+                    if fixture_name is not None
+                    else "an async test"
+                )
                 pytest.fail(
                     f"Fixture '{self.fixture}' returned an AsyncContainer. "
-                    "Use an async test or provide a synchronous Container.",
+                    f"Use {remedy} or provide a synchronous Container.",
                     pytrace=False,
                 )
             for name, key in self.dependencies.items():
