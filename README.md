@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/ArakcheyevAlex/pytest-dishka/blob/main/LICENSE)
 
 Use [Dishka](https://dishka.readthedocs.io/) dependencies directly in pytest
-tests. Mark a parameter with `FromDishka[T]` and keep using pytest fixtures
+tests and function-scoped fixtures. Mark a parameter with `FromDishka[T]` and keep using pytest fixtures
 and parametrization alongside it.
 
 ```python
@@ -31,7 +31,7 @@ scope, provider overrides and cleanup. No injection decorator is needed.
 
 ## Installation
 
-Requires Python 3.11+, pytest 8.4 or 9, and Dishka 1.10.1 or later in the 1.x series.
+Requires Python 3.11+, pytest 9.x, and Dishka 1.10.1 or later in the 1.x series.
 
 ```sh
 uv add --dev pytest-dishka
@@ -83,9 +83,11 @@ def test_greeting(greeter: FromDishka[Greeter], name: str) -> None:
     assert greeter.greet(name) == f"Hello, {name}!"
 ```
 
-Move the fixture to `conftest.py` to share it. A nested `conftest.py` can
-override it for a subset of tests. Tests without injected parameters do not
-request this fixture automatically.
+Move `dishka_container` to `conftest.py` to share it. Define another fixture
+of the same name in `tests/integration/conftest.py` to supply a different
+container for that directory. Pytest uses the local fixture for both direct
+and nested injection. Tests whose fixture graph has no injected parameters
+need no container.
 
 ## Use an existing container
 
@@ -133,14 +135,27 @@ import pytest
 from dishka import FromDishka
 
 
-def test_default(backend: FromDishka[str]) -> None:
-    assert backend == "memory"
+@pytest.fixture
+def view(backend: FromDishka[str]) -> str:
+    return backend.upper()
+
+
+@pytest.fixture
+def title(view: str) -> str:
+    return f"Backend: {view}"
+
+
+def test_default(title: str) -> None:
+    assert title == "Backend: MEMORY"
 
 
 @pytest.mark.pg
-def test_database(backend: FromDishka[str]) -> None:
-    assert backend == "postgres"
+def test_database(title: str) -> None:
+    assert title == "Backend: POSTGRES"
 ```
+
+The mark on `test_database` selects `pg_request_container` for `view` through
+`title`. Neither test needs to request a container or a service directly.
 
 In `pytest.ini`, put each `marker = fixture` pair on an indented line under
 `dishka_container_fixtures =`. Use valid identifiers and list each marker
@@ -169,8 +184,8 @@ the other fixture, though tests can still request fixtures explicitly.
 | A dependency type cannot be resolved during collection | Import the injected class at module level at runtime. Ordinary fixture annotations may use `TYPE_CHECKING`. |
 | Dishka cannot find a provider | Check the type, component and active scope of the fixture. A request-scoped provider needs a container in that scope. |
 
-Injection applies to test functions and methods. Inside fixture functions,
-request the container and call its `get` method. Parametrize ordinary test
+Injection applies to test functions, methods and function-scoped synchronous
+fixtures. Parametrize ordinary test
 arguments or the container fixture itself. Reserve injected names for Dishka.
 Hypothesis and custom collectors have not been verified.
 
