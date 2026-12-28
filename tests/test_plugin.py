@@ -3,6 +3,7 @@
 import json
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -13,9 +14,76 @@ def _case(name: str) -> str:
     return (Path(__file__).parent / "cases" / f"{name}.py").read_text(encoding="utf-8")
 
 
-def test_sync_injection(pytester: pytest.Pytester) -> None:
-    pytester.makepyfile(_case("sync_injection"))
-    pytester.runpytest_subprocess("-q").assert_outcomes(passed=6)
+_SUCCESS_CASES = (
+    "sync_injection", "ordinary", "fixture_combinations", "fixture_identity",
+)
+
+
+class _SuccessRun(NamedTuple):
+    exit_code: int
+    reports: dict[str, list[list[str]]]
+    output: str
+
+    def assert_passes(self, case: str, count: int) -> None:
+        files = {node.partition("::")[0] for node in self.reports}
+        assert files <= {f"test_{name}.py" for name in _SUCCESS_CASES}, self.output
+        # A failed test affects the process status even for its passing siblings.
+        failed = any(
+            outcome == "failed"
+            for phases in self.reports.values()
+            for _, outcome in phases
+        )
+        expected = pytest.ExitCode.TESTS_FAILED if failed else pytest.ExitCode.OK
+        assert self.exit_code == expected, self.output
+        results = {
+            node: phases
+            for node, phases in self.reports.items()
+            if node.startswith(f"test_{case}.py::")
+        }
+        assert len(results) == count, self.output
+        for node, phases in results.items():
+            assert phases == [
+                ["setup", "passed"], ["call", "passed"], ["teardown", "passed"],
+            ], (node, self.output)
+
+
+@pytest.fixture(scope="module")
+def success_cache() -> list[_SuccessRun]:
+    return []
+
+
+@pytest.fixture
+def success_run(
+    pytester: pytest.Pytester, success_cache: list[_SuccessRun],
+) -> _SuccessRun:
+    if not success_cache:
+        pytester.makeconftest("""
+            import json
+            from pathlib import Path
+
+            reports = {}
+
+            def pytest_runtest_logreport(report):
+                outcome = "xfail" if hasattr(report, "wasxfail") else report.outcome
+                reports.setdefault(report.nodeid, []).append([report.when, outcome])
+
+            def pytest_sessionfinish():
+                Path("reports.json").write_text(json.dumps(reports), encoding="utf-8")
+        """)
+        files = {f"test_{name}": _case(name) for name in _SUCCESS_CASES}
+        pytester.makepyfile(**files)
+        result = pytester.runpytest_subprocess("-q", *(f"{name}.py" for name in files))
+        path = pytester.path / "reports.json"
+        reports = (
+            json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        )
+        output = result.stdout.str() + result.stderr.str()
+        success_cache.append(_SuccessRun(result.ret, reports, output))
+    return success_cache[0]
+
+
+def test_sync_injection(success_run: _SuccessRun) -> None:
+    success_run.assert_passes("sync_injection", 6)
 
 
 def test_async_scope_and_postponed_annotations(pytester: pytest.Pytester) -> None:
@@ -28,9 +96,8 @@ def test_async_scope_and_postponed_annotations(pytester: pytest.Pytester) -> Non
     pytester.runpytest_subprocess("-q").assert_outcomes(passed=1)
 
 
-def test_ordinary_tests_do_not_request_container(pytester: pytest.Pytester) -> None:
-    pytester.makepyfile(_case("ordinary"))
-    pytester.runpytest_subprocess("-q").assert_outcomes(passed=1)
+def test_ordinary_tests_do_not_request_container(success_run: _SuccessRun) -> None:
+    success_run.assert_passes("ordinary", 1)
 
 
 def test_async_container_in_sync_test(pytester: pytest.Pytester) -> None:
@@ -322,9 +389,8 @@ def test_local(nested):
     pytester.runpytest_subprocess("-q").assert_outcomes(passed=1)
 
 
-def test_fixture_combinations(pytester: pytest.Pytester) -> None:
-    pytester.makepyfile(_case("fixture_combinations"))
-    pytester.runpytest_subprocess("-q").assert_outcomes(passed=4)
+def test_fixture_combinations(success_run: _SuccessRun) -> None:
+    success_run.assert_passes("fixture_combinations", 4)
 
 
 def test_nested_conflict(pytester: pytest.Pytester) -> None:
@@ -511,9 +577,8 @@ def test_lazy_fixture_annotations(pytester: pytest.Pytester) -> None:
     pytester.runpytest_subprocess("-q").assert_outcomes(passed=1)
 
 
-def test_fixture_identity(pytester: pytest.Pytester) -> None:
-    pytester.makepyfile(_case("fixture_identity"))
-    pytester.runpytest_subprocess("-q").assert_outcomes(passed=1)
+def test_fixture_identity(success_run: _SuccessRun) -> None:
+    success_run.assert_passes("fixture_identity", 1)
 
 
 def test_invalid_fixture_container(pytester: pytest.Pytester) -> None:
