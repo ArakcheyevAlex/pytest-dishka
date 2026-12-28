@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Cache function signatures within each pytest session to avoid repeated
+  inspection when many tests use the same fixture.
+
 ## 0.2.0
 
 - Automatically inject `FromDishka` dependencies into function-scoped pytest
