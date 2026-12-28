@@ -2,13 +2,13 @@
 
 from collections.abc import Generator
 from inspect import iscoroutinefunction, isfunction
-from keyword import iskeyword
 from typing import TYPE_CHECKING, TypeAlias
 
 import pytest
 
 from .fixtures import fixture_graph
 from .injection import CollectedCallable, Injection, configure_signatures
+from .mapping import parse_mappings
 
 if TYPE_CHECKING:
     from types import FunctionType
@@ -32,37 +32,13 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
-def _parse_mapping(line: object) -> tuple[str, str]:
-    if isinstance(line, str):
-        marker, _, fixture = line.partition("=")
-        marker, fixture = marker.strip(), fixture.strip()
-        if marker.isidentifier() and fixture.isidentifier() and not iskeyword(fixture):
-            return marker, fixture
-    message = (
-        f"dishka_container_fixtures: invalid entry {line!r}. "
-        "Expected marker = fixture, e.g. pg = pg_request_container. "
-        "Use identifiers and avoid Python keywords for fixtures."
-    )
-    raise pytest.UsageError(message)
-
-
 def pytest_configure(config: pytest.Config) -> None:
     """Validate marker mappings once before collection."""
-    fixtures: dict[str, str] = {}
     try:
         lines: list[object] = config.getini("dishka_container_fixtures")
     except TypeError as exc:
         raise pytest.UsageError(str(exc)) from exc
-    for line in lines:
-        marker, fixture = _parse_mapping(line)
-        if marker in fixtures:
-            message = (
-                f"dishka_container_fixtures: duplicate marker {marker!r}. "
-                "Keep one entry per marker."
-            )
-            raise pytest.UsageError(message)
-        fixtures[marker] = fixture
-    config.stash[_FIXTURES] = fixtures
+    config.stash[_FIXTURES] = parse_mappings(lines)
     configure_signatures(config)
 
 
