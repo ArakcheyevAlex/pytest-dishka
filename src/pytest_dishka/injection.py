@@ -65,7 +65,8 @@ _SIGNATURES = pytest.StashKey[Callable[[FunctionType], Signature]]()
 def configure_signatures(config: pytest.Config) -> None:
     """Keep only raw signatures for the lifetime of this pytest invocation."""
     signatures = lru_cache(maxsize=1024)(_signature)
-    config.stash[_SIGNATURES] = signatures
+    lookup: Callable[[FunctionType], Signature] = signatures
+    config.stash[_SIGNATURES] = lookup
     config.add_cleanup(signatures.cache_clear)
 
 
