@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from pytest_dishka.mapping import parse_mappings
+
 
 def _case(name: str) -> str:
     return (Path(__file__).parent / "cases" / f"{name}.py").read_text(encoding="utf-8")
@@ -189,11 +191,17 @@ def test_container_selection_by_marker(pytester: pytest.Pytester) -> None:
         ("pg = one\n    pg = two", "duplicate marker 'pg'"),
     ],
 )
-def test_invalid_mapping(pytester: pytest.Pytester, mapping: str, error: str) -> None:
-    pytester.makeini(f"[pytest]\ndishka_container_fixtures =\n    {mapping}")
+def test_invalid_mapping(mapping: str, error: str) -> None:
+    with pytest.raises(pytest.UsageError, match=error):
+        parse_mappings(mapping.splitlines())
+
+
+def test_malformed_ini_mapping(pytester: pytest.Pytester) -> None:
+    pytester.makeini("[pytest]\ndishka_container_fixtures =\n    pg")
     result = pytester.runpytest_subprocess("-q")
     assert result.ret == pytest.ExitCode.USAGE_ERROR
-    assert error in str(result.stderr)
+    assert "dishka_container_fixtures: invalid entry 'pg'." in str(result.stderr)
+    assert "Expected marker = fixture" in str(result.stderr)
 
 
 def test_non_string_mapping(pytester: pytest.Pytester) -> None:
