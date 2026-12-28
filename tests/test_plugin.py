@@ -19,9 +19,14 @@ _SUCCESS_CASES = (
 )
 
 
+class _Phase(NamedTuple):
+    when: str
+    outcome: str
+
+
 class _SuccessRun(NamedTuple):
     exit_code: int
-    reports: dict[str, list[list[str]]]
+    reports: dict[str, list[_Phase]]
     output: str
 
     def assert_passes(self, case: str, count: int) -> None:
@@ -29,9 +34,9 @@ class _SuccessRun(NamedTuple):
         assert files <= {f"test_{name}.py" for name in _SUCCESS_CASES}, self.output
         # A failed test affects the process status even for its passing siblings.
         failed = any(
-            outcome == "failed"
+            phase.outcome == "failed"
             for phases in self.reports.values()
-            for _, outcome in phases
+            for phase in phases
         )
         expected = pytest.ExitCode.TESTS_FAILED if failed else pytest.ExitCode.OK
         assert self.exit_code == expected, self.output
@@ -43,7 +48,9 @@ class _SuccessRun(NamedTuple):
         assert len(results) == count, self.output
         for node, phases in results.items():
             assert phases == [
-                ["setup", "passed"], ["call", "passed"], ["teardown", "passed"],
+                _Phase("setup", "passed"),
+                _Phase("call", "passed"),
+                _Phase("teardown", "passed"),
             ], (node, self.output)
 
 
@@ -74,9 +81,13 @@ def success_run(
         pytester.makepyfile(**files)
         result = pytester.runpytest_subprocess("-q", *(f"{name}.py" for name in files))
         path = pytester.path / "reports.json"
-        reports = (
+        raw = (
             json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         )
+        reports = {
+            node: [_Phase(*phase) for phase in phases]
+            for node, phases in raw.items()
+        }
         output = result.stdout.str() + result.stderr.str()
         success_cache.append(_SuccessRun(result.ret, reports, output))
     return success_cache[0]
@@ -466,17 +477,31 @@ _ANNOTATION_ERRORS = {
 }
 
 
+class _CollectionRun(NamedTuple):
+    exit_code: int
+    errors: dict[str, list[str]]
+    output: str
+
+    def error_for(self, case: str) -> str:
+        assert self.exit_code == pytest.ExitCode.INTERRUPTED, self.output
+        expected = {f"test_{key}.py" for key in (*_WIDE_SCOPES, *_ANNOTATION_ERRORS)}
+        assert self.errors.keys() <= expected, self.output
+        errors = self.errors.get(f"test_{case}.py", [])
+        assert len(errors) == 1, self.output
+        return errors[0]
+
+
 @pytest.fixture(scope="module")
-def collection_cache() -> dict[str, list[str]]:
-    return {}
+def collection_cache() -> list[_CollectionRun]:
+    return []
 
 
 @pytest.fixture
-def collection_errors(
-    pytester: pytest.Pytester, collection_cache: dict[str, list[str]],
-) -> dict[str, list[str]]:
+def collection_run(
+    pytester: pytest.Pytester, collection_cache: list[_CollectionRun],
+) -> _CollectionRun:
     if collection_cache:
-        return collection_cache
+        return collection_cache[0]
 
     pytester.makeconftest("""
         import json
@@ -520,31 +545,23 @@ def collection_errors(
                 pass
         """})
     result = pytester.runpytest_subprocess("--collect-only")
-    assert result.ret == pytest.ExitCode.INTERRUPTED
-    errors = json.loads((pytester.path / "errors.json").read_text(encoding="utf-8"))
-    expected = {f"test_{case}.py" for case in (*_WIDE_SCOPES, *_ANNOTATION_ERRORS)}
-    assert not errors.keys() - expected
-    collection_cache.update({name: errors.get(name, []) for name in expected})
-    return collection_cache
+    path = pytester.path / "errors.json"
+    errors = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    output = result.stdout.str() + result.stderr.str()
+    collection_cache.append(_CollectionRun(result.ret, errors, output))
+    return collection_cache[0]
 
 
 @pytest.mark.parametrize("scope", _WIDE_SCOPES)
-def test_wide_injected_fixture(
-    collection_errors: dict[str, list[str]], scope: str,
-) -> None:
-    errors = collection_errors[f"test_{scope}.py"]
-    assert len(errors) == 1
-    assert f"Fixture 'view' has {scope} scope" in errors[0]
-    assert "use function scope or explicit lookup" in errors[0]
+def test_wide_injected_fixture(collection_run: _CollectionRun, scope: str) -> None:
+    error = collection_run.error_for(scope)
+    assert f"Fixture 'view' has {scope} scope" in error
+    assert "use function scope or explicit lookup" in error
 
 
 @pytest.mark.parametrize("case", _ANNOTATION_ERRORS)
-def test_fixture_annotation_error(
-    collection_errors: dict[str, list[str]], case: str,
-) -> None:
-    errors = collection_errors[f"test_{case}.py"]
-    assert len(errors) == 1
-    assert _ANNOTATION_ERRORS[case][1] in errors[0]
+def test_fixture_annotation_error(collection_run: _CollectionRun, case: str) -> None:
+    assert _ANNOTATION_ERRORS[case][1] in collection_run.error_for(case)
 
 
 @pytest.mark.skipif(sys.version_info < (3, 14), reason="lazy annotations")
