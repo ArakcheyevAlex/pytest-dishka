@@ -6,7 +6,7 @@ import inspect
 import sys
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from dataclasses import dataclass
-from functools import wraps
+from functools import lru_cache, wraps
 from inspect import Parameter, Signature
 from types import FunctionType, SimpleNamespace
 from typing import Protocol, TypeVar, get_type_hints
@@ -57,6 +57,16 @@ def _mentions_dishka(hint: str) -> bool:
             ):
                 return True
     return False
+
+
+_SIGNATURES = pytest.StashKey[Callable[[FunctionType], Signature]]()
+
+
+def configure_signatures(config: pytest.Config) -> None:
+    """Keep only raw signatures for the lifetime of this pytest invocation."""
+    signatures = lru_cache(maxsize=1024)(_signature)
+    config.stash[_SIGNATURES] = signatures
+    config.add_cleanup(signatures.cache_clear)
 
 
 def _signature(func: FunctionType) -> Signature:
@@ -134,13 +144,14 @@ class Injection:
     @classmethod
     def for_callable(
         cls,
+        config: pytest.Config,
         func: FunctionType,
         select_fixture: Callable[[], str],
         *,
         owner: str | None = None,
     ) -> "Injection | None":
         """Hide injected parameters and request the container when needed."""
-        signature = _signature(func)
+        signature = config.stash[_SIGNATURES](func)
 
         owner = owner or func.__qualname__
         dependencies: dict[str, _Dependency] = {}
