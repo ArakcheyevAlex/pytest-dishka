@@ -4,7 +4,7 @@ import pytest
 from dishka import Container, FromDishka, Provider, Scope, make_container
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def combinations() -> Iterator[list[str]]:
     seen: list[str] = []
     yield seen
