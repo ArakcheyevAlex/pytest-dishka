@@ -1,5 +1,6 @@
 """Exercise collection and execution in an isolated pytest process."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -382,63 +383,102 @@ def test_fixture_graph_errors(pytester: pytest.Pytester) -> None:
     assert "ScopeMismatch" in str(result.stdout)
 
 
-@pytest.mark.parametrize("scope", ["class", "module", "package", "session"])
-def test_wide_injected_fixture(pytester: pytest.Pytester, scope: str) -> None:
-    pytester.makepyfile(f"""
-        import pytest
-        from dishka import FromDishka
+_WIDE_SCOPES = ("class", "module", "package", "session")
+_ANNOTATION_ERRORS = {
+    "unresolved": (
+        "source: FromDishka[Missing]",
+        "view.source: cannot resolve Dishka annotation",
+    ),
+    "missing-attribute": (
+        "source: FromDishka[pytest.Missing]",
+        "view.source: cannot resolve Dishka annotation",
+    ),
+    "collision": (
+        "dishka_container: FromDishka[str]",
+        "view.dishka_container: selected container",
+    ),
+}
 
-        @pytest.fixture(name="view", scope="{scope}")
-        def make_view(source: FromDishka[str]):
-            return source
 
-        def test_view(view):
-            pass
+@pytest.fixture(scope="module")
+def collection_cache() -> dict[str, list[str]]:
+    return {}
+
+
+@pytest.fixture
+def collection_errors(
+    pytester: pytest.Pytester, collection_cache: dict[str, list[str]],
+) -> dict[str, list[str]]:
+    if collection_cache:
+        return collection_cache
+
+    pytester.makeconftest("""
+        import json
+        from pathlib import Path
+
+        errors = {}
+
+        def pytest_collectreport(report):
+            if report.nodeid.endswith(".py") or report.failed:
+                errors.setdefault(report.nodeid, [])
+                if report.failed:
+                    errors[report.nodeid].append(str(report.longrepr))
+
+        def pytest_sessionfinish():
+            Path("errors.json").write_text(json.dumps(errors), encoding="utf-8")
     """)
+    for scope in _WIDE_SCOPES:
+        pytester.makepyfile(**{f"test_{scope}": f"""
+            import pytest
+            from dishka import FromDishka
+
+            @pytest.fixture(name="view", scope="{scope}")
+            def make_view(source: FromDishka[str]):
+                return source
+
+            def test_view(view):
+                pass
+        """})
+    for case, (parameter, _) in _ANNOTATION_ERRORS.items():
+        pytester.makepyfile(**{f"test_{case}": f"""
+            from __future__ import annotations
+
+            import pytest
+            from dishka import FromDishka
+
+            @pytest.fixture(name="view")
+            def prepare({parameter}):
+                pass
+
+            def test_view(view):
+                pass
+        """})
     result = pytester.runpytest_subprocess("--collect-only")
-    assert result.ret != 0
-    output = str(result.stdout) + str(result.stderr)
-    assert f"Fixture 'view' has {scope} scope" in output
-    assert "use function scope or explicit lookup" in output
+    assert result.ret == pytest.ExitCode.INTERRUPTED
+    errors = json.loads((pytester.path / "errors.json").read_text(encoding="utf-8"))
+    expected = {f"test_{case}.py" for case in (*_WIDE_SCOPES, *_ANNOTATION_ERRORS)}
+    assert not errors.keys() - expected
+    collection_cache.update({name: errors.get(name, []) for name in expected})
+    return collection_cache
 
 
-@pytest.mark.parametrize(
-    ("parameter", "message"),
-    [
-        (
-            "source: FromDishka[Missing]",
-            "view.source: cannot resolve Dishka annotation",
-        ),
-        (
-            "source: FromDishka[pytest.Missing]",
-            "view.source: cannot resolve Dishka annotation",
-        ),
-        (
-            "dishka_container: FromDishka[str]",
-            "view.dishka_container: selected container",
-        ),
-    ],
-    ids=["unresolved", "missing-attribute", "collision"],
-)
-def test_fixture_annotation_error(
-    pytester: pytest.Pytester, parameter: str, message: str,
+@pytest.mark.parametrize("scope", _WIDE_SCOPES)
+def test_wide_injected_fixture(
+    collection_errors: dict[str, list[str]], scope: str,
 ) -> None:
-    pytester.makepyfile(f"""
-        from __future__ import annotations
+    errors = collection_errors[f"test_{scope}.py"]
+    assert len(errors) == 1
+    assert f"Fixture 'view' has {scope} scope" in errors[0]
+    assert "use function scope or explicit lookup" in errors[0]
 
-        import pytest
-        from dishka import FromDishka
 
-        @pytest.fixture(name="view")
-        def prepare({parameter}):
-            pass
-
-        def test_view(view):
-            pass
-    """)
-    result = pytester.runpytest_subprocess("--collect-only")
-    assert result.ret != 0
-    assert message in str(result.stdout) + str(result.stderr)
+@pytest.mark.parametrize("case", _ANNOTATION_ERRORS)
+def test_fixture_annotation_error(
+    collection_errors: dict[str, list[str]], case: str,
+) -> None:
+    errors = collection_errors[f"test_{case}.py"]
+    assert len(errors) == 1
+    assert _ANNOTATION_ERRORS[case][1] in errors[0]
 
 
 @pytest.mark.skipif(sys.version_info < (3, 14), reason="lazy annotations")
