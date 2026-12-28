@@ -26,13 +26,16 @@ if TYPE_CHECKING:
 
 def _adapt(
     definition: pytest.FixtureDef[object],
+    config: pytest.Config,
     select_fixture: Callable[[], str],
 ) -> pytest.FixtureDef[object]:
     original = definition.func
     func = original.__func__ if ismethod(original) else original
     if not isfunction(func):
         return definition
-    injection = Injection.for_callable(func, select_fixture, owner=definition.argname)
+    injection = Injection.for_callable(
+        config, func, select_fixture, owner=definition.argname,
+    )
     if injection is None:
         return definition
 
@@ -78,6 +81,7 @@ class _Overrides(Sequence[_Definition]):
     """Adapt only the levels pytest reaches, including indirect parent requests."""
 
     definitions: Sequence[_Definition]
+    config: pytest.Config
     select_fixture: Callable[[], str]
     adapted: dict[_Definition, _Definition] = field(default_factory=dict)
 
@@ -97,7 +101,9 @@ class _Overrides(Sequence[_Definition]):
             return [self[i] for i in range(*index.indices(len(self)))]
         definition = self.definitions[index]
         if definition not in self.adapted:
-            self.adapted[definition] = _adapt(definition, self.select_fixture)
+            self.adapted[definition] = _adapt(
+                definition, self.config, self.select_fixture,
+            )
         return self.adapted[definition]
 
 
@@ -118,8 +124,8 @@ def fixture_graph(
         if not definitions:
             return definitions
         if len(definitions) == 1:
-            return (_adapt(definitions[0], select_fixture),)
-        return _Overrides(definitions, select_fixture)
+            return (_adapt(definitions[0], session.config, select_fixture),)
+        return _Overrides(definitions, session.config, select_fixture)
 
     # Only intercept this session's lookup for the duration of makeitem.
     # pytest stores the returned definitions on the test for setup and teardown.

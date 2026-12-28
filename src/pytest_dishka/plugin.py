@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, TypeAlias
 import pytest
 
 from .fixtures import fixture_graph
-from .injection import CollectedCallable, Injection
+from .injection import CollectedCallable, Injection, configure_signatures
 from .mapping import parse_mappings
 
 if TYPE_CHECKING:
@@ -39,6 +39,7 @@ def pytest_configure(config: pytest.Config) -> None:
     except TypeError as exc:
         raise pytest.UsageError(str(exc)) from exc
     config.stash[_FIXTURES] = parse_mappings(lines)
+    configure_signatures(config)
 
 
 def _select_fixture(collector: pytest.Collector, func: "FunctionType") -> str:
@@ -82,7 +83,7 @@ def pytest_pycollect_makeitem(
     def select_fixture() -> str:
         return _select_fixture(collector, func)
 
-    injection = Injection.for_callable(func, select_fixture)
+    injection = Injection.for_callable(collector.config, func, select_fixture)
 
     # Let pytest perform parametrization and other plugins choose the item class.
     # Restore the original function even if collection raises.
